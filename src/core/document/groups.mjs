@@ -72,7 +72,12 @@ export function duplicateGrouped(d,ids,newId,offset=20){
  function inCopy(g){
   /** @type {GraphicGroup|undefined} */
   let current=g;
-  while(current){if(roots.has(current.id))return true;const parentId=current.parentId;current=groups.find(x=>x.id===parentId)}
+  while(current){
+   if(roots.has(current.id))return true;
+   /** @type {string|undefined} */
+   const parentId=current.parentId;
+   current=groups.find(x=>x.id===parentId);
+  }
   return false;
  }
  const copyGroups=groups.filter(inCopy);for(const g of copyGroups)map.set(g.id,newId());

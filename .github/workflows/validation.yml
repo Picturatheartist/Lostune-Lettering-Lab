@@ -1,0 +1,18 @@
+name: Design Lab validation
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  core:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check core.mjs
+      - run: node --check editor.mjs
+      - run: node --test core.test.mjs

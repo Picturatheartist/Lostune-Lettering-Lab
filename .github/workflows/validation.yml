@@ -78,11 +78,30 @@ jobs:
           curl -fsS http://localhost:4173/ >/dev/null
           cp tests/smoke.cjs tests/smoke.spec.cjs
           npx playwright test tests/smoke.spec.cjs --workers=1
+  compiled:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-audit --no-fund
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - name: Test compiled application
+        env:
+          DESIGN_LAB_URL: http://localhost:4173/
+        run: |
+          npm run preview -- --port 4173 --strictPort &
+          for i in {1..30}; do curl -fsS http://localhost:4173/ >/dev/null && break; sleep 1; done
+          curl -fsS http://localhost:4173/ >/dev/null
+          npm run test:browser
   public:
     if: github.event_name == 'push' || inputs.deployed
     runs-on: ubuntu-24.04
     timeout-minutes: 25
-    needs: [core, browser]
+    needs: [core, browser, compiled]
     env:
       DESIGN_LAB_URL: https://picturatheartist.github.io/Lostune-Lettering-Lab/
       GH_TOKEN: ${{ github.token }}

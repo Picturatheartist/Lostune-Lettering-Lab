@@ -1,0 +1,18 @@
+{
+  "name": "lostune-design-lab",
+  "version": "0.18.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --host 127.0.0.1",
+    "test": "node --test core.test.mjs",
+    "test:browser": "playwright test tests/smoke.cjs --workers=1 --config playwright.config.cjs"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.51.1",
+    "typescript": "5.8.3",
+    "vite": "6.4.1"
+  }
+}

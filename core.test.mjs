@@ -87,11 +87,11 @@ test('nested grouping preserves artwork and original layer order',()=>{
  assert.deepEqual(removeGroup(removed,'g1').objects,items);
 });
 test('invalid group hierarchies are rejected and empty ancestors pruned',()=>{
- const base={...d,objects:[{...o,groupId:'a'}]};
- assert.equal(validGroups({...base,groups:[{id:'a',name:'A',parentId:'b'},{id:'b',name:'B',parentId:'a'}]}),false);
- assert.equal(validGroups({...base,groups:[{id:'a',name:'A',parentId:'missing'}]}),false);
+ const base={...d,objects:[{...o,groupId:'ga'}]};
+ assert.equal(validGroups({...base,groups:[{id:'ga',name:'A',parentId:'b'},{id:'b',name:'B',parentId:'ga'}]}),false);
+ assert.equal(validGroups({...base,groups:[{id:'ga',name:'A',parentId:'missing'}]}),false);
  assert.equal(validGroups(base),false);
- const nested={...base,groups:[{id:'a',name:'A',parentId:'b'},{id:'b',name:'B'}]};
+ const nested={...base,groups:[{id:'ga',name:'A',parentId:'b'},{id:'b',name:'B'}]};
  assert.equal(valid(nested),true);assert.deepEqual(pruneGroups({...nested,objects:[]}).groups,[]);
 });
 test('duplicating a complete group creates independent hierarchy IDs and retains masters',()=>{

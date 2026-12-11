@@ -187,3 +187,18 @@ test('font export embeds font resources or explicitly reports retrieval failure'
  await page.locator('#svgExport').click();
  await expect(page.locator('#status')).toContainText('SVG export failed');
 });
+
+test('emblem gradients are isolated and deterministic across renders',async({page})=>{
+ await page.goto(process.env.DESIGN_LAB_URL || 'http://localhost:4173');
+ await page.evaluate(()=>document.fonts.ready);
+ await page.locator('#tabs button').filter({hasText:'Emblem'}).click();
+ page.once('dialog',d=>d.accept());
+ await page.locator('#cards button').first().click();
+ const ids=()=>page.locator('#stage linearGradient').evaluateAll(nodes=>nodes.map(n=>n.id));
+ const before=await ids();expect(before.length).toBeGreaterThan(0);
+ await page.locator('#stop').click();expect(await ids()).toEqual(before);
+ const all=await page.locator('svg [id]').evaluateAll(nodes=>nodes.map(n=>n.id));
+ expect(new Set(all).size).toBe(all.length);
+ const refs=await page.locator('#stage').evaluate(s=>[...s.querySelectorAll('[fill],[stroke],[clip-path]')].flatMap(n=>['fill','stroke','clip-path'].map(k=>n.getAttribute(k)||'')).filter(v=>v.startsWith('url(#')).every(v=>[...s.querySelectorAll('[id]')].some(n=>n.id===v.slice(5,-1))));
+ expect(refs).toBe(true);
+});

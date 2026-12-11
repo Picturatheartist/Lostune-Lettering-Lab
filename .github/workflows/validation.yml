@@ -40,3 +40,25 @@ jobs:
           for i in {1..30}; do curl -fsS http://localhost:4173/ >/dev/null && break; sleep 1; done
           cp tests/smoke.cjs tests/smoke.spec.cjs
           npx playwright test tests/smoke.spec.cjs --workers=1
+  public:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-save @playwright/test@1.51.1
+      - run: npx playwright install --with-deps chromium
+      - name: Wait for deployed editor to match commit
+        run: |
+          for i in {1..60}; do
+            if curl -fsS "https://picturatheartist.github.io/Lostune-Lettering-Lab/editor.mjs?sha=${GITHUB_SHA}&attempt=$i" -o /tmp/deployed-editor.mjs && cmp -s editor.mjs /tmp/deployed-editor.mjs; then exit 0; fi
+            sleep 10
+          done
+          exit 1
+      - env:
+          DESIGN_LAB_URL: https://picturatheartist.github.io/Lostune-Lettering-Lab/
+        run: |
+          cp tests/smoke.cjs tests/smoke.spec.cjs
+          npx playwright test tests/smoke.spec.cjs --workers=1

@@ -186,13 +186,16 @@ test('font export embeds usable resources for Spanish and English',async({page})
  expect(source).not.toMatch(/url\(["']?https?:/);
  const check=await page.evaluate(async source=>{
   const doc=new DOMParser().parseFromString(source,'image/svg+xml'),style=doc.querySelector('style');
-  const glyphs=[...doc.querySelectorAll('text')].map(n=>n.textContent).join('');
+  const artwork=[...doc.querySelectorAll('g[data-id]')].at(-1).lastElementChild;
+  const glyphs=[...artwork.children].map(n=>n.lastElementChild.textContent).join('');
   const css=style.textContent;
   const urls=[...css.matchAll(/url\(["']?(data:[^"')]+)["']?\)/g)].map(m=>m[1]);
   const valid=urls.length>0&&(await Promise.all(urls.map(async u=>{
    const bytes=new Uint8Array(await (await fetch(u)).arrayBuffer());
    const magic=String.fromCharCode(...bytes.slice(0,4));
-   return ['wOFF','wOF2','OTTO'].includes(magic)||(bytes[0]===0&&bytes[1]===1&&bytes[2]===0&&bytes[3]===0);
+   const known=['wOFF','wOF2','OTTO'].includes(magic)||(bytes[0]===0&&bytes[1]===1&&bytes[2]===0&&bytes[3]===0);
+   if(!known)return false;
+   const face=new FontFace('EmbeddedFontVerification',bytes.buffer);await face.load();return face.status==='loaded';
   }))).every(Boolean);
   return {valid,glyphs};
  },source);
@@ -269,6 +272,7 @@ test('click selection does not consume undo and drag is a single reversible edit
  const count=await page.locator('#stage g[data-id]').count();
  await page.locator('#add').click();
  const last=page.locator('#stage g[data-id]').last();
+ await last.scrollIntoViewIfNeeded();
  const box=await last.boundingBox();
  const x=box.x+box.width/2,y=box.y+box.height/2;
  await page.mouse.click(x,y);

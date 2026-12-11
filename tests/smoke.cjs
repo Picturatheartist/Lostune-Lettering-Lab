@@ -220,7 +220,6 @@ test('component labels fit the available width and avoid track overlap',async({p
  expect(result.size).toBeGreaterThan(0);
  expect(result.width).toBeLessThanOrEqual(result.surface);
  await prop('component').selectOption('Tabs');
- await prop('text').fill('General|Audio|Video');
- await prop('text').press('Tab');
+ for(const [i,name] of ['General','Audio','Video'].entries()){await prop('Tab '+(i+1)).fill(name);await prop('Tab '+(i+1)).press('Tab')}
  await expect(stage.locator('g[data-id]').last().locator('text')).toHaveCount(3);
 });

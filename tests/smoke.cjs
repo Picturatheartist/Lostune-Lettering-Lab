@@ -1,7 +1,7 @@
 const {test,expect}=require('@playwright/test');
 test('editor modules, history, projects and export',async({page})=>{
  const errors=[];page.on('pageerror',e=>errors.push(e.message));
- await page.goto('http://localhost:4173');
+ await page.goto(process.env.DESIGN_LAB_URL || 'http://localhost:4173');
  await expect(page.locator('#tabs button')).toHaveCount(10);
  for(const b of await page.locator('#tabs button').all()){await b.click();await expect(page.locator('#cards button').first()).toBeVisible()}
  const count=()=>page.locator('#stage g[data-id]').count();
@@ -20,7 +20,7 @@ test('editor modules, history, projects and export',async({page})=>{
 });
 
 test('package roundtrip and invalid import',async({page})=>{
- await page.goto('http://localhost:4173');
+ await page.goto(process.env.DESIGN_LAB_URL || 'http://localhost:4173');
  await expect(page.locator('#tabs button')).toHaveCount(10);
  const count=await page.locator('#stage g[data-id]').count();
  expect(count).toBeGreaterThan(0);
@@ -39,7 +39,7 @@ test('package roundtrip and invalid import',async({page})=>{
 });
 
 test('recover newer active project from IndexedDB',async({page})=>{
- await page.goto('http://localhost:4173');
+ await page.goto(process.env.DESIGN_LAB_URL || 'http://localhost:4173');
  await expect.poll(()=>page.evaluate(()=>!!localStorage.getItem('lostune-project-index'))).toBe(true);
  const expected=await page.evaluate(async()=>{
   const index=JSON.parse(localStorage.getItem('lostune-project-index'));
@@ -55,7 +55,7 @@ test('recover newer active project from IndexedDB',async({page})=>{
 });
 
 test('deleted project is not restored from stale backup',async({page})=>{
- await page.goto('http://localhost:4173');
+ await page.goto(process.env.DESIGN_LAB_URL || 'http://localhost:4173');
  await expect.poll(()=>page.evaluate(()=>!!localStorage.getItem('lostune-project-index'))).toBe(true);
  page.once('dialog',d=>d.accept('Delete me'));
  await page.locator('#newProject').click();
@@ -73,7 +73,7 @@ test('deleted project is not restored from stale backup',async({page})=>{
 });
 
 test('project documents remain independent and deletion survives loss of local storage',async({page})=>{
- await page.goto('http://localhost:4173');
+ await page.goto(process.env.DESIGN_LAB_URL || 'http://localhost:4173');
  await expect.poll(()=>page.evaluate(()=>!!localStorage.getItem('lostune-project-index'))).toBe(true);
  const first=await page.locator('#projects').inputValue();
  const count=await page.locator('#stage g[data-id]').count();
@@ -98,7 +98,7 @@ test('project documents remain independent and deletion survives loss of local s
 });
 
 test('SVG and PNG exports contain valid artwork',async({page})=>{
- await page.goto('http://localhost:4173');
+ await page.goto(process.env.DESIGN_LAB_URL || 'http://localhost:4173');
  await expect(page.locator('#stage g[data-id]').first()).toBeVisible();
  const fs=require('node:fs');
  let pending=page.waitForEvent('download');

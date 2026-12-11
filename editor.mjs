@@ -159,7 +159,25 @@ function point(e){let p=$('stage').createSVGPoint();p.x=e.clientX;p.y=e.clientY;
 $('stage').onpointerdown=e=>{let g=e.target.closest('[data-id]');if(!g)return;selected=g.dataset.id;snapshot();let p=point(e);drag={x:p.x,y:p.y,ox:obj().x,oy:obj().y};$('stage').setPointerCapture(e.pointerId);refresh()};$('stage').onpointermove=e=>{if(!drag)return;let p=point(e);obj().x=drag.ox+p.x-drag.x;obj().y=drag.oy+p.y-drag.y;render()};$('stage').onpointerup=$('stage').onpointercancel=()=>{if(drag){drag=null;persist();refresh()}};
 function download(blob,name){let u=URL.createObjectURL(blob),a=document.createElement('a');a.href=u;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(u),1000)}
 $('save').onclick=()=>download(new Blob([JSON.stringify(doc,null,2)],{type:'application/json'}),'design.json');$('load').onclick=()=>$('file').click();$('file').onchange=async()=>{try{let d=unpack(JSON.parse(await $('file').files[0].text()));snapshot();run++;t=1;$('time').value=100;doc=d;selected=doc.objects.at(-1)?.id||'';persist();refresh()}catch(e){$('status').textContent=e.message}$('file').value=''};
-function svg(){let previous=t;t=1;render();let s=$('stage').cloneNode(true);t=previous;render();s.querySelectorAll('[data-selection]').forEach(n=>n.remove());s.setAttribute('width','960');s.setAttribute('height','540');return new XMLSerializer().serializeToString(s)}$('svgExport').onclick=()=>download(new Blob([svg()],{type:'image/svg+xml'}),'design.svg');$('pngExport').onclick=()=>{let u=URL.createObjectURL(new Blob([svg()],{type:'image/svg+xml'})),im=new Image();im.onload=()=>{let c=document.createElement('canvas');c.width=1920;c.height=1080;c.getContext('2d').drawImage(im,0,0,1920,1080);c.toBlob(b=>download(b,'design.png'));URL.revokeObjectURL(u)};im.onerror=()=>{URL.revokeObjectURL(u);$('status').textContent='PNG export failed'};im.src=u};
+async function svg(){
+ await document.fonts.ready;
+ let previous=t;t=1;render();let s=$('stage').cloneNode(true);t=previous;render();
+ s.querySelectorAll('[data-selection]').forEach(n=>n.remove());s.setAttribute('width','960');s.setAttribute('height','540');
+ const families=new Set([...s.querySelectorAll('text[font-family]')].map(n=>n.getAttribute('font-family').split(',')[0].trim()));
+ if(families.size){
+ const sheet=document.querySelector('link[href*="fonts.googleapis.com/css2"]');
+ if(!sheet)throw Error('Font stylesheet unavailable');
+ const response=await fetch(sheet.href);if(!response.ok)throw Error('Font stylesheet unavailable');
+ const css=await response.text(),rules=[...css.matchAll(/@font-face\s*\{[^}]*\}/g)].map(m=>m[0]).filter(rule=>families.has(rule.match(/font-family:\s*['"]?([^;'"]+)/)?.[1]?.trim()));
+ for(const family of families)if(!rules.some(rule=>rule.match(/font-family:\s*['"]?([^;'"]+)/)?.[1]?.trim()===family))throw Error('Missing font: '+family);
+ const cache=new Map(),embedded=[];
+ for(const rule of rules){let result=rule;for(const match of rule.matchAll(/url\(([^)]+)\)/g)){const url=match[1].replace(/['"]/g,'');if(!cache.has(url)){const res=await fetch(new URL(url,sheet.href));if(!res.ok)throw Error('Font download failed');const blob=await res.blob();cache.set(url,await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=reject;reader.readAsDataURL(blob)}))}result=result.replace(match[0],'url("'+cache.get(url)+'")')}embedded.push(result)}
+ const style=el('style',{},embedded.join('\n'));s.prepend(style);
+ }
+ return new XMLSerializer().serializeToString(s)
+}
+async function exportArtwork(kind){try{const source=await svg();if(kind==='svg'){download(new Blob([source],{type:'image/svg+xml'}),'design.svg');return}const u=URL.createObjectURL(new Blob([source],{type:'image/svg+xml'}));try{const im=new Image();await new Promise((resolve,reject)=>{im.onload=resolve;im.onerror=reject;im.src=u});const c=document.createElement('canvas');c.width=1920;c.height=1080;c.getContext('2d').drawImage(im,0,0,1920,1080);const blob=await new Promise(resolve=>c.toBlob(resolve));if(!blob)throw Error('PNG encoding failed');download(blob,'design.png')}finally{URL.revokeObjectURL(u)}}catch(e){$('status').textContent=kind.toUpperCase()+' export failed — '+(e.message||'image rendering failed')}}
+$('svgExport').onclick=()=>exportArtwork('svg');$('pngExport').onclick=()=>exportArtwork('png');
 let run=0;function syncMotion(){let m=doc.motion||{};$('duration').value=m.duration??1.5;$('intensity').value=m.intensity??1;$('stagger').value=m.stagger??.04;$('loop').checked=!!m.loop}
 function readMotion(){return {name:doc.motion?.name||motion,duration:Math.max(.1,Math.min(30,Number($('duration').value)||1.5)),intensity:Math.max(0,Math.min(3,Number($('intensity').value)||0)),stagger:Math.max(0,Math.min(.5,Number($('stagger').value)||0)),loop:$('loop').checked}}
 for(let id of ['duration','intensity','stagger','loop'])$(id).onchange=()=>{snapshot();doc.motion=readMotion();persist();render()};

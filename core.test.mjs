@@ -268,3 +268,14 @@ test('asset module uses explicit validation boundary and preserves independent s
  assert.equal(JSON.stringify(source),before);
  assert.equal(instantiateAssetFromModule(captured,'asset','default',()=> 'rejected',{x:100,y:200},()=>false),null);
 });
+
+import {valid as validateFromModule} from './src/core/document/validation.mjs';
+import {pack as packFromModule,unpack as unpackFromModule} from './src/core/document/serialization.mjs';
+test('document validation and serialization modules retain facade and legacy format',()=>{
+ assert.equal(validateFromModule,valid);assert.equal(packFromModule,pack);assert.equal(unpackFromModule,unpack);
+ const before=JSON.stringify(d);
+ assert.equal(unpackFromModule(d),d);
+ assert.deepEqual(packFromModule(d,'Legacy'),{format:'lostune-project',version:1,name:'Legacy',document:d});
+ for(const input of [null,undefined,42,'invalid',[],{format:'lostune-project',version:2,document:d}])assert.throws(()=>unpackFromModule(input),/Invalid/);
+ assert.equal(JSON.stringify(d),before);
+});

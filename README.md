@@ -64,3 +64,7 @@ Artboard creation, removal, duplication and replacement are now in the TypeScrip
 ### Document engine migration (increment 6)
 
 Asset capture and instantiation are isolated in a TypeScript-checked module. Explicit validation callbacks preserve the existing runtime validation boundary without circular imports. The legacy facade retains its original signatures and default insertion anchor. Regression coverage checks detached snapshots, placement, validation rejection and immutability.
+
+### Document engine migration (increment 7)
+
+Runtime document, group, artboard and asset validation now reside in a dedicated module, preserving existing validation rules. Package serialization is separately TypeScript-checked and preserves version 1 and schema 0.1.0. The legacy facade re-exports the same API. The untrusted-input validator itself remains JavaScript pending a dedicated typing pass; no schema migration is introduced. Public validation checks both runtime dependencies.

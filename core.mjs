@@ -1,3 +1,4 @@
+import {captureAsset as captureAssetInternal,instantiateAsset as instantiateAssetInternal} from './src/core/document/assets.mjs';
 import {groupMembers,createGroup,removeGroup,pruneGroups,duplicateGrouped} from './src/core/document/groups.mjs';
 export {groupMembers,topGroup,selectionUnits,groupingPlan,createGroup,removeGroup,pruneGroups,duplicateGrouped} from './src/core/document/groups.mjs';
 import {resolve} from './src/core/document/instances.mjs';
@@ -161,37 +162,8 @@ export function validAssets(d){
  }
  return true;
 }
-export function captureAsset(d,ids,newId,name){
- const chosen=new Set(ids),source=d.objects.filter(o=>chosen.has(o.id));
- if(!source.length||source.length>200||!id(newId)||typeof name!=='string'||!name.trim()||new Set(source.map(boardOf)).size!==1)return null;
- const complete=(d.groups||[]).filter(g=>{const members=groupMembers(d,g.id);return members.length&&members.every(o=>chosen.has(o.id))});
- const groups=new Set(complete.map(g=>g.id));
- const groupCopies=complete.map(g=>{const copy={...g};if(!groups.has(copy.parentId))delete copy.parentId;return copy});
- const objects=source.map(raw=>{
-  const o=JSON.parse(JSON.stringify(resolve(d,raw)));
-  delete o.masterId;delete o.overrides;delete o.artboardId;delete o.locked;
-  if(!groups.has(o.groupId))delete o.groupId;
-  return o;
- });
- const asset={id:newId,name:name.trim(),objects,groups:groupCopies};
- const next={...d,assets:[...(d.assets||[]),asset]};
- return validAssets(next)?next:null;
-}
-export function instantiateAsset(d,assetId,board,newId,anchor={x:480,y:270}){
- const asset=d.assets?.find(a=>a.id===assetId);
- if(!asset||!artboardsOf(d).some(b=>b.id===board)||!Number.isFinite(anchor.x)||!Number.isFinite(anchor.y)||d.objects.length+asset.objects.length>2000)return null;
- const map=new Map(asset.groups.map(g=>[g.id,newId()]));
- const groups=asset.groups.map(g=>{const copy={...g,id:map.get(g.id)};if(g.parentId!==undefined)copy.parentId=map.get(g.parentId);return copy});
- const cx=asset.objects.reduce((s,o)=>s+o.x,0)/asset.objects.length,cy=asset.objects.reduce((s,o)=>s+o.y,0)/asset.objects.length;
- const copies=asset.objects.map(raw=>{
-  const o={...JSON.parse(JSON.stringify(raw)),id:newId(),x:raw.x+anchor.x-cx,y:raw.y+anchor.y-cy};
-  if(raw.groupId!==undefined)o.groupId=map.get(raw.groupId);
-  if(board!==DEFAULT_BOARD)o.artboardId=board;
-  return o;
- });
- const next={...d,objects:[...d.objects,...copies],...(groups.length?{groups:[...(d.groups||[]),...groups]}:{})};
- return valid(next)?{document:next,ids:copies.map(o=>o.id)}:null;
-}
+export function captureAsset(d,ids,newId,name){return captureAssetInternal(d,ids,newId,name,validAssets)}
+export function instantiateAsset(d,assetId,board,newId,anchor={x:480,y:270}){return instantiateAssetInternal(d,assetId,board,newId,anchor,valid)}
 export function appendBoardObjects(d,board,objects){
  if(!artboardsOf(d).some(b=>b.id===board)||!objects.length||d.objects.length+objects.length>2000)return null;
  const placed=objects.map(raw=>{const o={...raw};delete o.artboardId;if(board!==DEFAULT_BOARD)o.artboardId=board;return o});

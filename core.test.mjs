@@ -250,3 +250,21 @@ test('artboard mutation module preserves motion, local metadata and source docum
  assert.equal(remaining.objects[0].artboardId,'second');
  assert.equal(JSON.stringify(source),before);
 });
+
+import {captureAsset as captureAssetFromModule,instantiateAsset as instantiateAssetFromModule} from './src/core/document/assets.mjs';
+test('asset module uses explicit validation boundary and preserves independent snapshots',()=>{
+ const source={...d,objects:[{...o,locked:true}]};
+ const before=JSON.stringify(source);
+ assert.equal(captureAssetFromModule(source,['a'],'asset','Asset',()=>false),null);
+ const captured=captureAssetFromModule(source,['a'],'asset','Asset',valid);
+ assert.equal(valid(captured),true);
+ assert.equal(captured.assets[0].objects[0].locked,undefined);
+ let i=0;
+ const inserted=instantiateAssetFromModule(captured,'asset','default',()=>`asset-copy-${++i}`,{x:100,y:200},valid);
+ assert.equal(valid(inserted.document),true);
+ assert.equal(inserted.document.objects[1].x,100);
+ assert.equal(inserted.document.objects[1].y,200);
+ assert.notEqual(inserted.document.objects[1].id,o.id);
+ assert.equal(JSON.stringify(source),before);
+ assert.equal(instantiateAssetFromModule(captured,'asset','default',()=> 'rejected',{x:100,y:200},()=>false),null);
+});

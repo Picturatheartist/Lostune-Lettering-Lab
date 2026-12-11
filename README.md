@@ -60,3 +60,7 @@ Group creation, removal, pruning and duplication join hierarchy queries in the T
 ### Document engine migration (increment 5)
 
 Artboard creation, removal, duplication and replacement are now in the TypeScript-checked artboards module. Layer ordering and runtime validation remain in core.mjs. The legacy facade remains compatible. Added regression coverage for motion cloning, locks, board isolation and source immutability.
+
+### Document engine migration (increment 6)
+
+Asset capture and instantiation are isolated in a TypeScript-checked module. Explicit validation callbacks preserve the existing runtime validation boundary without circular imports. The legacy facade retains its original signatures and default insertion anchor. Regression coverage checks detached snapshots, placement, validation rejection and immutability.

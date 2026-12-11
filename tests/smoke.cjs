@@ -96,3 +96,23 @@ test('project documents remain independent and deletion survives loss of local s
  await expect(page.locator('#projects option[value="'+first+'"]')).toHaveCount(1);
  await expect(page.locator('#projects option[value="'+second+'"]')).toHaveCount(0);
 });
+
+test('SVG and PNG exports contain valid artwork',async({page})=>{
+ await page.goto('http://localhost:4173');
+ await expect(page.locator('#stage g[data-id]').first()).toBeVisible();
+ const fs=require('node:fs');
+ let pending=page.waitForEvent('download');
+ await page.locator('#svgExport').click();
+ let download=await pending;
+ const svg=fs.readFileSync(await download.path(),'utf8');
+ expect(svg).toContain('data-id');
+ expect(svg).not.toContain('data-selection');
+ expect(await page.evaluate(s=>{const d=new DOMParser().parseFromString(s,'image/svg+xml');return d.documentElement.localName==='svg'&&!d.querySelector('parsererror')},svg)).toBe(true);
+ pending=page.waitForEvent('download');
+ await page.locator('#pngExport').click();
+ download=await pending;
+ const png=fs.readFileSync(await download.path());
+ expect(png.subarray(0,8).toString('hex')).toBe('89504e470d0a1a0a');
+ expect(png.readUInt32BE(16)).toBe(1920);
+ expect(png.readUInt32BE(20)).toBe(1080);
+});

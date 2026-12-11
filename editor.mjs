@@ -1,6 +1,6 @@
-import {valid,resolve,pack,unpack,ARTBOARD,zoomView,reorderSelection,alignAnchors,transformSelection,unionBounds,alignBounds,snapDelta} from './core.mjs';
+import {valid,resolve,pack,unpack,ARTBOARD,zoomView,reorderSelection,alignAnchors,transformSelection,unionBounds,alignBounds,snapDelta,groupMembers,topGroup,selectionUnits,groupingPlan,createGroup,removeGroup,pruneGroups,duplicateGrouped} from './core.mjs';
 
-const $=id=>document.getElementById(id),NS='http://www.w3.org/2000/svg',modules=['Color','Typography','Geometry','Pattern','Effects','Icon','Emblem','Composition','Motion','Interface'];let mode='Composition',selected='',past=[],future=[],t=1,drag=null,motion='Impact Pop';const selection=new Set(),geometryBounds=new Map();
+const $=id=>document.getElementById(id),NS='http://www.w3.org/2000/svg',modules=['Color','Typography','Geometry','Pattern','Effects','Icon','Emblem','Composition','Motion','Interface'];let mode='Composition',selected='',past=[],future=[],t=1,drag=null,motion='Impact Pop';const selection=new Set(),geometryBounds=new Map();let focusedGroup='';
 const make=(type,x=480,y=270)=>({id:crypto.randomUUID(),type,name:type,x,y,w:220,h:100,rotation:0,scale:1,fill:'#5D4ACF',stroke:'#FFD84A',outline:4,depth:6,text:'LOSTUNE',size:64,visible:true,points:5,opacity:1});
 const initial=()=>({schemaVersion:'0.1.0',width:960,height:540,objects:[{...make('rectangle',480,270),w:960,h:540,fill:'#EAE5FF',outline:0,depth:0,name:'Background'},{...make('star',250,280),w:300,h:300,fill:'#FFD84A',stroke:'#5D4ACF'},{...make('text',530,170),rotation:-8,fill:'#FFD84A',stroke:'#5D4ACF',size:95},{...make('button',620,360),text:'CONTINUE',size:30}]});
 let doc=initial();try{let d=JSON.parse(localStorage.getItem('lostune-design-core')||'null');if(valid(d))doc=d}catch{}selectOnly(doc.objects.at(-1)?.id);
@@ -9,12 +9,52 @@ function persist(){projectPersist();try{localStorage.setItem('lostune-design-cor
 function snapshot(){past.push(JSON.stringify(doc));if(past.length>100)past.shift();future=[]}
 function el(tag,attrs={},content){let n=document.createElementNS(NS,tag);for(let [k,v] of Object.entries(attrs))n.setAttribute(k,String(v));if(content!==undefined)n.textContent=content;return n}
 function obj(){return doc.objects.find(o=>o.id===selected)}
-function selectOnly(id){selection.clear();selected=id||'';if(selected)selection.add(selected)}
-function selectMany(ids,primary=ids.at(-1)){selection.clear();for(const id of ids)selection.add(id);selected=selection.has(primary)?primary:(ids.at(-1)||'')}
+function selectOnly(id){focusedGroup='';selection.clear();selected=id||'';if(selected)selection.add(selected)}
+function selectMany(ids,primary=ids.at(-1)){focusedGroup='';selection.clear();for(const id of ids)selection.add(id);selected=selection.has(primary)?primary:(ids.at(-1)||'')}
 function selectedObjects(){return doc.objects.filter(o=>selection.has(o.id))}
-function toggleSelection(id){if(selection.has(id)){selection.delete(id);if(selected===id)selected=[...selection].at(-1)||''}else{selection.add(id);selected=id}}
+function toggleSelection(id){focusedGroup='';if(selection.has(id)){selection.delete(id);if(selected===id)selected=[...selection].at(-1)||''}else{selection.add(id);selected=id}}
 function reconcileSelection(){const ids=new Set(doc.objects.map(o=>o.id));for(const id of selection)if(!ids.has(id))selection.delete(id);if(!selection.has(selected))selected=[...selection].at(-1)||''}
 function pickLayer(id,event){if(event.shiftKey||event.ctrlKey||event.metaKey)toggleSelection(id);else selectOnly(id);refresh()}
+function chooseGroup(id,additive=false){
+ const members=groupMembers(doc,id).map(o=>o.id);if(!members.length)return;
+ if(additive){const ids=new Set(selection),remove=members.every(id=>ids.has(id));for(const id of members)remove?ids.delete(id):ids.add(id);selectMany([...ids])}
+ else{selectMany(members);focusedGroup=id}
+}
+function exactGroup(){
+ if(focusedGroup&&doc.groups?.some(g=>g.id===focusedGroup)){
+  const ids=groupMembers(doc,focusedGroup).map(o=>o.id);if(ids.length===selection.size&&ids.every(id=>selection.has(id)))return focusedGroup
+ }
+ const units=selectionUnits(doc,selection);return units.length===1&&units[0].kind==='group'?units[0].id:'';
+}
+function groupSelection(){
+ const plan=groupingPlan(doc,selection);if(!plan)return;
+ const name=prompt('Group name','Group');if(!name?.trim())return;
+ const id=crypto.randomUUID(),next=createGroup(doc,selection,id,name);
+ if(!next||!valid(next))return;snapshot();doc=next;focusedGroup=id;persist();refresh();
+}
+function ungroupSelection(){
+ const id=exactGroup();if(!id)return;
+ const next=removeGroup(doc,id);if(!next)return;snapshot();doc=next;focusedGroup='';persist();refresh();
+}
+function renameGroup(){
+ const id=exactGroup(),group=doc.groups?.find(g=>g.id===id);if(!group)return;
+ const name=prompt('Group name',group.name);if(!name?.trim()||name.trim()===group.name)return;
+ snapshot();group.name=name.trim();persist();refresh();
+}
+function renderGroupTree(){
+ const tree=$('groupTree');tree.replaceChildren();
+ const groups=doc.groups||[],chosen=exactGroup();
+ function branch(parent,depth){
+  for(const g of groups.filter(g=>g.parentId===parent)){
+   const members=groupMembers(doc,g.id),b=document.createElement('button');b.type='button';b.dataset.groupId=g.id;
+   b.textContent=g.name+' · '+members.length;b.style.paddingLeft=(8+depth*12)+'px';b.className=members.length&&members.every(o=>selection.has(o.id))?'active':'';
+   b.setAttribute('aria-pressed',String(b.className==='active'));b.onclick=e=>{chooseGroup(g.id,e.shiftKey||e.ctrlKey||e.metaKey);refresh()};tree.append(b);branch(g.id,depth+1)
+  }
+ }
+ branch(undefined,0);
+ $('group').disabled=!groupingPlan(doc,selection);$('ungroup').disabled=!chosen;$('renameGroup').disabled=!chosen;
+ tree.hidden=!groups.length;
+}
 function applyAlignment(axis,operation){
  const patches=alignAnchors(selectedObjects(),axis,operation);
  const changes=patches.filter(p=>doc.objects.find(o=>o.id===p.id)?.[axis]!==p[axis]);
@@ -256,13 +296,13 @@ function render(){
  });
  drawEditorOverlay();
 }
-function refresh(){reconcileSelection();const chosen=selectedObjects(),multiple=chosen.length>1;$('selectionInfo').textContent=multiple?chosen.length+' objects selected':obj()?obj().name+(obj().masterId?' · Linked instance':' · '+resolved(obj()).type):'No selection';if(typeof masterOptions==='function')masterOptions();if(typeof syncMotion==='function')syncMotion();let l=$('layers');l.replaceChildren();[...doc.objects].reverse().forEach(o=>{let b=document.createElement('button');b.textContent=(resolved(o).visible?'● ':'○ ')+o.name;b.className=selection.has(o.id)?'active':'';b.dataset.layerId=o.id;b.setAttribute('aria-pressed',String(selection.has(o.id)));b.onclick=e=>pickLayer(o.id,e);l.append(b)});let p=$('props');p.replaceChildren();for(const id of ['master','detach','resetOverrides'])$(id).disabled=multiple;editMaster.disabled=multiple;if(multiple){multiInspector(p,chosen);render();return}let raw=obj(),o=raw?{...resolved(raw)}:null;if(o){if(o.type==='emblem')for(let [k,v] of Object.entries(emblemDefaults))if(o[k]===undefined)o[k]=v;for(let [k,v] of Object.entries(typographyDefaults))if(o[k]===undefined)o[k]=v;if(o.type==='button')for(let [k,v] of Object.entries(uiDefaults))if(o[k]===undefined)o[k]=v;let keys=o.type==='button'&&mode==='Interface'?['component','state','surface','radius','progress','text','size','fill','stroke','outline','depth','w','h','rotation']:o.type==='emblem'?['name','domain','silhouette','symbol','tier','fill','symbolColor','metalWidth','relief','symbolScale','symbolRotation','modifier','modifierScale','shine','w','h','rotation','scale']:mode==='Pattern'?['fill','stroke','spacing','w','h','rotation']:mode==='Color'?['fill','stroke','opacity']:mode==='Effects'?['fill','outline','stroke','outerOutline','outerColor','depth','shadowColor']:mode==='Typography'?['text','font','weight','size','tracking','glyphRotation','glyphScale','curve','skew','fill','outline','stroke','outerOutline','outerColor','depth','shadowColor','rotation']:['name','type','x','y','w','h','rotation','scale','fill','stroke','outline','depth','text','size','points','opacity','visible'];for(let k of [...new Set([...keys,'name','x','y','w','h','rotation','scale','opacity','visible'])]){if(k==='spacing'&&o.spacing===undefined)o.spacing=32;if(k==='text'&&o.type==='button'&&o.component==='Tabs'){
+function refresh(){reconcileSelection();renderGroupTree();const chosen=selectedObjects(),multiple=chosen.length>1;$('selectionInfo').textContent=multiple?chosen.length+' objects selected':obj()?obj().name+(obj().masterId?' · Linked instance':' · '+resolved(obj()).type):'No selection';if(typeof masterOptions==='function')masterOptions();if(typeof syncMotion==='function')syncMotion();let l=$('layers');l.replaceChildren();[...doc.objects].reverse().forEach(o=>{let b=document.createElement('button');b.textContent=(resolved(o).visible?'● ':'○ ')+o.name;const group=doc.groups?.find(g=>g.id===o.groupId);if(group){b.title='Group: '+group.name;b.dataset.memberOf=group.id;const tag=document.createElement('small');tag.className='layerGroup';tag.textContent=group.name;b.append(tag)}b.className=selection.has(o.id)?'active':'';b.dataset.layerId=o.id;b.setAttribute('aria-pressed',String(selection.has(o.id)));b.onclick=e=>pickLayer(o.id,e);l.append(b)});let p=$('props');p.replaceChildren();for(const id of ['master','detach','resetOverrides'])$(id).disabled=multiple;editMaster.disabled=multiple;if(multiple){multiInspector(p,chosen);render();return}let raw=obj(),o=raw?{...resolved(raw)}:null;if(o){if(o.type==='emblem')for(let [k,v] of Object.entries(emblemDefaults))if(o[k]===undefined)o[k]=v;for(let [k,v] of Object.entries(typographyDefaults))if(o[k]===undefined)o[k]=v;if(o.type==='button')for(let [k,v] of Object.entries(uiDefaults))if(o[k]===undefined)o[k]=v;let keys=o.type==='button'&&mode==='Interface'?['component','state','surface','radius','progress','text','size','fill','stroke','outline','depth','w','h','rotation']:o.type==='emblem'?['name','domain','silhouette','symbol','tier','fill','symbolColor','metalWidth','relief','symbolScale','symbolRotation','modifier','modifierScale','shine','w','h','rotation','scale']:mode==='Pattern'?['fill','stroke','spacing','w','h','rotation']:mode==='Color'?['fill','stroke','opacity']:mode==='Effects'?['fill','outline','stroke','outerOutline','outerColor','depth','shadowColor']:mode==='Typography'?['text','font','weight','size','tracking','glyphRotation','glyphScale','curve','skew','fill','outline','stroke','outerOutline','outerColor','depth','shadowColor','rotation']:['name','type','x','y','w','h','rotation','scale','fill','stroke','outline','depth','text','size','points','opacity','visible'];for(let k of [...new Set([...keys,'name','x','y','w','h','rotation','scale','opacity','visible'])]){if(k==='spacing'&&o.spacing===undefined)o.spacing=32;if(k==='text'&&o.type==='button'&&o.component==='Tabs'){
  const names=String(o.text||'').split('|').slice(0,3);while(names.length<3)names.push('');
  for(let index=0;index<3;index++){const label=document.createElement('label');label.textContent='Tab '+(index+1);const input=document.createElement('input');input.type='text';input.value=names[index];input.onchange=()=>{snapshot();const current=String(resolved(raw).text||'').split('|').slice(0,3);while(current.length<3)current.push('');current[index]=input.value.replaceAll('|',' ');const value=current.join('|');if(raw.masterId)raw.overrides={...raw.overrides,text:value};else raw.text=value;persist();refresh()};label.append(input);p.append(label)}continue
- }let label=document.createElement('label');label.textContent=k;let opts=({component:ui,state:['Default','Focused','Pressed','Selected','Disabled','Locked'],surface:['Solid','Translucent','Outline Only','Surface Free'],font:['Rammetto One','Chango','Fredoka','Nunito','M PLUS Rounded 1c','Patrick Hand','Caveat'],type:['rectangle','circle','star','text','button','pattern','icon','emblem'],domain:domains,silhouette:['Star','Octagon','Circle','Triangle','Radial','Hexagon','Diamond','Square','Free'],symbol:symbols,modifier:['None','Increase','Reduction','Recovery','Duplication','Reflect','Protection']})[k];let input=document.createElement(opts?'select':'input');if(opts){for(let v of opts)input.add(new Option(v,v));input.value=o[k]}else{input.type=typeof o[k]==='boolean'?'checkbox':typeof o[k]==='number'?'number':['fill','stroke','symbolColor','outerColor','shadowColor'].includes(k)?'color':'text';input.value=o[k];input.checked=!!o[k];input.step='any'}input.onchange=()=>{snapshot();let v=input.type==='checkbox'?input.checked:input.type==='number'?Number(input.value):input.value;if(typeof v==='number'&&!Number.isFinite(v))return;o[k]=v;if(['w','h','size','scale'].includes(k))o[k]=Math.max(.01,Math.min(k==='scale'?100:10000,v));if(k==='opacity')o[k]=Math.max(0,Math.min(1,v));let bounds={radius:[0,200],progress:[0,100],weight:[100,900],tracking:[-20,100],glyphRotation:[-45,45],glyphScale:[0,50],curve:[-200,200],skew:[-60,60],outerOutline:[0,30],tier:[1,3],metalWidth:[3,8],relief:[0,6],symbolScale:[45,80],symbolRotation:[-45,45],modifierScale:[15,35],shine:[0,50]};if(bounds[k])o[k]=Math.max(bounds[k][0],Math.min(bounds[k][1],v));if(raw.masterId&&!['id','name','x','y','masterId','overrides'].includes(k)){raw.overrides={...raw.overrides,[k]:o[k]};}else raw[k]=o[k];persist();refresh()};label.append(input);p.append(label)}}colorTools();render()}
+ }let label=document.createElement('label');label.textContent=k;let opts=({component:ui,state:['Default','Focused','Pressed','Selected','Disabled','Locked'],surface:['Solid','Translucent','Outline Only','Surface Free'],font:['Rammetto One','Chango','Fredoka','Nunito','M PLUS Rounded 1c','Patrick Hand','Caveat'],type:['rectangle','circle','star','text','button','pattern','icon','emblem'],domain:domains,silhouette:['Star','Octagon','Circle','Triangle','Radial','Hexagon','Diamond','Square','Free'],symbol:symbols,modifier:['None','Increase','Reduction','Recovery','Duplication','Reflect','Protection']})[k];let input=document.createElement(opts?'select':'input');if(opts){for(let v of opts)input.add(new Option(v,v));input.value=o[k]}else{input.type=typeof o[k]==='boolean'?'checkbox':typeof o[k]==='number'?'number':['fill','stroke','symbolColor','outerColor','shadowColor'].includes(k)?'color':'text';input.value=o[k];input.checked=!!o[k];input.step='any'}input.onchange=()=>{snapshot();let v=input.type==='checkbox'?input.checked:input.type==='number'?Number(input.value):input.value;if(typeof v==='number'&&!Number.isFinite(v))return;o[k]=v;if(['w','h','size','scale'].includes(k))o[k]=Math.max(.01,Math.min(k==='scale'?100:10000,v));if(k==='opacity')o[k]=Math.max(0,Math.min(1,v));let bounds={radius:[0,200],progress:[0,100],weight:[100,900],tracking:[-20,100],glyphRotation:[-45,45],glyphScale:[0,50],curve:[-200,200],skew:[-60,60],outerOutline:[0,30],tier:[1,3],metalWidth:[3,8],relief:[0,6],symbolScale:[45,80],symbolRotation:[-45,45],modifierScale:[15,35],shine:[0,50]};if(bounds[k])o[k]=Math.max(bounds[k][0],Math.min(bounds[k][1],v));if(raw.masterId&&!['id','name','x','y','masterId','overrides','groupId'].includes(k)){raw.overrides={...raw.overrides,[k]:o[k]};}else raw[k]=o[k];persist();refresh()};label.append(input);p.append(label)}}colorTools();render()}
 for(let m of modules){let b=document.createElement('button');b.textContent=m;b.onclick=()=>{mode=m;document.querySelectorAll('#tabs button').forEach(x=>x.className=x===b?'active':'');refresh();library()};$('tabs').append(b)}
 $('add').onclick=()=>{snapshot();let o=make(({Typography:'text',Pattern:'pattern',Icon:'icon',Emblem:'emblem',Interface:'button'})[mode]||'rectangle');doc.objects.push(o);selectOnly(o.id);persist();refresh()};
-$('del').onclick=()=>{if(!selectedObjects().length)return;snapshot();doc.objects=doc.objects.filter(o=>!selection.has(o.id));selectOnly(doc.objects.at(-1)?.id);persist();refresh()};
+$('del').onclick=()=>{if(!selectedObjects().length)return;snapshot();doc.objects=doc.objects.filter(o=>!selection.has(o.id));doc=pruneGroups(doc);selectOnly(doc.objects.at(-1)?.id);persist();refresh()};
 function reorder(d){const next=reorderSelection(doc.objects,selection,d);if(next.every((o,i)=>o===doc.objects[i]))return;snapshot();doc.objects=next;persist();refresh()}$('up').onclick=()=>reorder(1);$('down').onclick=()=>reorder(-1);
 function history(a,b){if(!a.length)return;b.push(JSON.stringify(doc));doc=JSON.parse(a.pop());run++;t=1;$('time').value=100;reconcileSelection();if(!obj())selectOnly(doc.objects.at(-1)?.id);persist();refresh()}$('undo').onclick=()=>history(past,future);$('redo').onclick=()=>history(future,past);
 // Viewport state remains independent of artwork, history and persistence.
@@ -316,8 +356,9 @@ stage.onpointerdown=e=>{
  const g=e.target.closest('[data-id]');
  if(!g){if(!e.shiftKey&&!e.ctrlKey&&!e.metaKey)selectOnly('');refresh();return}
  const id=g.dataset.id,additive=e.shiftKey||e.ctrlKey||e.metaKey;
- if(additive){toggleSelection(id);refresh();return}
- if(!selection.has(id))selectOnly(id);else selected=id;
+ const groupId=topGroup(doc,doc.objects.find(o=>o.id===id));
+ if(additive){if(groupId)chooseGroup(groupId,true);else toggleSelection(id);refresh();return}
+ if(!selection.has(id)){if(groupId)chooseGroup(groupId);else selectOnly(id)}else selected=id;
  const p=point(e),items=selectedObjects().map(transformState);
  if(!items.length)return;
  drag={pointer:e.pointerId,items,x:p.x,y:p.y,kind:'move',anchor:{x:obj().x,y:obj().y}};
@@ -360,6 +401,7 @@ function finishDrag(e,cancel=false){
  }
  refresh();
 }
+stage.addEventListener('dblclick',e=>{const g=e.target.closest('[data-id]');if(g&&!panMode){selectOnly(g.dataset.id);refresh()}});
 stage.onpointerup=e=>finishDrag(e);
 stage.onpointercancel=e=>finishDrag(e,true);
 stage.onlostpointercapture=e=>finishDrag(e,true);
@@ -381,6 +423,7 @@ window.addEventListener('keydown',e=>{
  if(mod&&key==='y'){e.preventDefault();$('redo').click();return}
  if(mod&&key==='d'){e.preventDefault();$('duplicate').click();return}
  if(mod&&key==='a'){e.preventDefault();selectMany(doc.objects.map(o=>o.id));refresh();return}
+ if(mod&&key==='g'){e.preventDefault();(e.shiftKey?ungroupSelection:groupSelection)();return}
  if(mod)return;
  if(key==='f'){e.preventDefault();fitView();return}
  if(key==='+'||key==='='){e.preventDefault();zoomAt(1.25);return}
@@ -459,7 +502,7 @@ if(m==='Effects')return [...base(),S(480,270,300,C[2]),T(n,480,60,45)].map(o=>o.
 if(m==='Icon')return [...base(),R(480,270,260,260,C[1],'icon',{symbol:n,outline:4}),T(n,480,65,42)];
 if(m==='Emblem')return [...base(),R(480,270,340,340,['#FF7848','#3478ED','#F04462','#EF59A5','#39BCEB','#A05BE8','#24CBB0','#5D4ACF','#FFD84A','#EF59A5','#5D4ACF','#FFD84A','#5D4ACF'][i],'emblem',{...emblemDefaults,domain:n,silhouette:['Star','Octagon','Circle','Circle','Triangle','Radial','Hexagon','Diamond','Square','Free','Free','Radial','Circle'][i],symbol:['Fist','Palm','Heart','Flower','Speed Arrow','Thorns','Clock','Musical Note','Coin','Smile','Keyboard','Sparkle','Musical Note'][i],outline:0,depth:0}),T(n,480,55,42)];
 return composition(2)}
-function library(){let cards=$('cards');cards.replaceChildren();$('libTitle').textContent=mode+' Library';libs[mode].forEach((n,i)=>{renderScope='preview-'+i;clipCounter=0;let b=document.createElement('button');b.style.cssText='text-align:left;padding:6px;min-width:0';let preview=el('svg',{viewBox:'0 0 960 540',width:'100%',height:'80'});for(let o of template(mode,i)){if(!o.visible)continue;let g=el('g',{transform:'translate('+o.x+' '+o.y+') rotate('+o.rotation+') scale('+o.scale+')',opacity:o.opacity});artwork(g,o);preview.append(g)}b.append(preview,document.createTextNode(n));b.onclick=()=>{if(mode!=='Motion'&&doc.objects.length&&!confirm('Replace the current composition? You can undo this change.'))return;snapshot();if(mode==='Motion'){motion=n;doc.motion={...readMotion(),name:n};if(!doc.objects.length)doc.objects=template(mode,i);$('play').click()}else{run++;doc.objects=template(mode,i);selectOnly((mode==='Color'?doc.objects[1]:mode==='Emblem'?doc.objects[1]:doc.objects.at(-1))?.id);t=1;$('time').value=100}persist();refresh()};cards.append(b)})}
+function library(){let cards=$('cards');cards.replaceChildren();$('libTitle').textContent=mode+' Library';libs[mode].forEach((n,i)=>{renderScope='preview-'+i;clipCounter=0;let b=document.createElement('button');b.style.cssText='text-align:left;padding:6px;min-width:0';let preview=el('svg',{viewBox:'0 0 960 540',width:'100%',height:'80'});for(let o of template(mode,i)){if(!o.visible)continue;let g=el('g',{transform:'translate('+o.x+' '+o.y+') rotate('+o.rotation+') scale('+o.scale+')',opacity:o.opacity});artwork(g,o);preview.append(g)}b.append(preview,document.createTextNode(n));b.onclick=()=>{if(mode!=='Motion'&&doc.objects.length&&!confirm('Replace the current composition? You can undo this change.'))return;snapshot();if(mode==='Motion'){motion=n;doc.motion={...readMotion(),name:n};if(!doc.objects.length)doc.objects=template(mode,i);$('play').click()}else{run++;doc.objects=template(mode,i);delete doc.groups;selectOnly((mode==='Color'?doc.objects[1]:mode==='Emblem'?doc.objects[1]:doc.objects.at(-1))?.id);t=1;$('time').value=100}persist();refresh()};cards.append(b)})}
 
 let projectList=[],activeProject=null,db=null;const deletedProjects=new Set();
 function projectOptions(){let s=$('projects');s.replaceChildren();for(let p of projectList)s.add(new Option(p.name,p.id));s.value=activeProject||''}
@@ -476,18 +519,19 @@ $('projects').onchange=()=>openProject($('projects').value);
 $('newProject').onclick=()=>{let n=prompt('Project name','Untitled project');if(n?.trim())newProject(n.trim(),initial())};
 $('renameProject').onclick=()=>{let p=projectList.find(p=>p.id===activeProject),n=prompt('Project name',p.name);if(n?.trim()){p.name=n.trim();projectOptions();persist()}};
 $('deleteProject').onclick=()=>{if(projectList.length<=1){$('status').textContent='Keep at least one project';return}let p=projectList.find(p=>p.id===activeProject);if(!confirm('Delete '+p.name+'?'))return;deletedProjects.add(p.id);projectList=projectList.filter(x=>x.id!==p.id);if(db)db.transaction('projects','readwrite').objectStore('projects').put({id:p.id,deleted:true,updated:Date.now()});activeProject=null;openProject(projectList[0].id)};
-$('duplicate').onclick=()=>{const originals=selectedObjects();if(!originals.length||doc.objects.length+originals.length>2000)return;snapshot();const copies=originals.map(o=>({...JSON.parse(JSON.stringify(o)),id:crypto.randomUUID(),name:o.name+' copy',x:o.x+20,y:o.y+20}));doc.objects.push(...copies);selectMany(copies.map(o=>o.id));persist();refresh()};
+$('duplicate').onclick=()=>{const originals=selectedObjects();if(!originals.length||doc.objects.length+originals.length>2000)return;const next=duplicateGrouped(doc,selection,()=>crypto.randomUUID());if(!valid(next.document))return;snapshot();doc=next.document;selectMany(next.ids);persist();refresh()};
 if(window.indexedDB){let req=indexedDB.open('LostuneDesignLab',1);req.onerror=()=>persist();req.onblocked=()=>persist();req.onupgradeneeded=()=>req.result.createObjectStore('projects',{keyPath:'id'});req.onsuccess=()=>{db=req.result;let read=db.transaction('projects','readonly').objectStore('projects').getAll();read.onerror=()=>persist();read.onsuccess=()=>{for(const p of read.result){if(p.deleted===true)deletedProjects.add(p.id)}projectList=projectList.filter(p=>!deletedProjects.has(p.id));if(!projectList.length){const p={id:crypto.randomUUID(),name:'Untitled project',document:initial(),updated:Date.now()};projectList.push(p)}if(!projectList.some(p=>p.id===activeProject))activeProject=projectList[0].id;for(let p of read.result){if(deletedProjects.has(p.id)||!valid(p.document))continue;let i=projectList.findIndex(x=>x.id===p.id);if(i<0)projectList.push(p);else if(p.updated>projectList[i].updated)projectList[i]=p}if(provisionalProject&&projectList.length>1){const provisional=projectList.find(p=>p.id===activeProject);if(provisional&&JSON.stringify(provisional.document)===JSON.stringify(doc)){const recoveredProjects=projectList.filter(p=>p.id!==activeProject);if(recoveredProjects.length){projectList=recoveredProjects;activeProject=projectList.reduce((a,b)=>a.updated>b.updated?a:b).id}}}const recovered=projectList.find(p=>p.id===activeProject);if(recovered&&JSON.stringify(recovered.document)!==JSON.stringify(doc)){doc=JSON.parse(JSON.stringify(recovered.document));past=[];future=[];selectOnly(doc.objects.at(-1)?.id);run++;t=1;$('time').value=100;refresh()}projectOptions();persist()}}}
 projectOptions();
 if(!window.indexedDB)persist();
 $('savePackage').onclick=()=>{let name=projectList.find(p=>p.id===activeProject)?.name||'design';download(new Blob([JSON.stringify(pack(doc,name),null,2)],{type:'application/json'}),name.replace(/[^a-z0-9_-]/gi,'_')+'.lostune.json')};
 
+$('group').onclick=groupSelection;$('ungroup').onclick=ungroupSelection;$('renameGroup').onclick=renameGroup;
 function masterOptions(){let s=$('masters'),prev=s.value;s.replaceChildren(new Option('Component library',''));for(let m of doc.masters||[])s.add(new Option(m.name,m.id));if([...s.options].some(o=>o.value===prev))s.value=prev}
-$('master').onclick=()=>{let o=obj();if(!o||selection.size!==1)return;let name=prompt('Master name',o.name);if(!name?.trim())return;snapshot();let props={...resolved(o)};delete props.masterId;delete props.overrides;let id=crypto.randomUUID();(doc.masters??=[]).push({id,name:name.trim(),properties:props});o.masterId=id;o.overrides={};persist();refresh();$('masters').value=id};
+$('master').onclick=()=>{let o=obj();if(!o||selection.size!==1)return;let name=prompt('Master name',o.name);if(!name?.trim())return;snapshot();let props={...resolved(o)};delete props.masterId;delete props.overrides;delete props.groupId;let id=crypto.randomUUID();(doc.masters??=[]).push({id,name:name.trim(),properties:props});o.masterId=id;o.overrides={};persist();refresh();$('masters').value=id};
 $('instance').onclick=()=>{let m=doc.masters?.find(m=>m.id===$('masters').value);if(!m)return;snapshot();let o={...m.properties,id:crypto.randomUUID(),masterId:m.id,overrides:{},name:m.name+' instance',x:480,y:270};doc.objects.push(o);selectOnly(o.id);persist();refresh()};
 $('detach').onclick=()=>{let o=obj();if(!o?.masterId||selection.size!==1)return;snapshot();let v={...resolved(o)};delete v.masterId;delete v.overrides;Object.assign(o,v);delete o.masterId;delete o.overrides;persist();refresh()};
 $('resetOverrides').onclick=()=>{let o=obj();if(!o?.masterId||selection.size!==1)return;snapshot();o.overrides={};persist();refresh()};
-const editMaster=document.createElement('button');editMaster.textContent='Update master from selection';$('masters').after(editMaster);editMaster.onclick=()=>{let o=obj(),m=doc.masters?.find(m=>m.id===$('masters').value);if(!o||!m||selection.size!==1)return;snapshot();let v={...resolved(o)};delete v.masterId;delete v.overrides;m.properties=v;for(let inst of doc.objects.filter(x=>x.masterId===m.id)){let keep={id:inst.id,name:inst.name,x:inst.x,y:inst.y,masterId:inst.masterId,overrides:inst.overrides};Object.assign(inst,v,keep)}persist();refresh()};
+const editMaster=document.createElement('button');editMaster.textContent='Update master from selection';$('masters').after(editMaster);editMaster.onclick=()=>{let o=obj(),m=doc.masters?.find(m=>m.id===$('masters').value);if(!o||!m||selection.size!==1)return;snapshot();let v={...resolved(o)};delete v.masterId;delete v.overrides;delete v.groupId;m.properties=v;for(let inst of doc.objects.filter(x=>x.masterId===m.id)){let keep={id:inst.id,name:inst.name,x:inst.x,y:inst.y,masterId:inst.masterId,overrides:inst.overrides,groupId:inst.groupId};Object.assign(inst,v,keep)}persist();refresh()};
 
 
 refresh();library();document.fonts.ready.then(()=>{refresh();library()});

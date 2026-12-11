@@ -442,3 +442,50 @@ test('linked instance handle transformations preserve master properties and canc
  expect(next.objects.at(-1).overrides.scale).toBeGreaterThan(1);
  await page.locator('#undo').click();expect(await read()).toEqual(original);
 });
+
+test('groups persist, nest, move collectively and ungroup without changing geometry',async({page})=>{
+ await page.goto(process.env.DESIGN_LAB_URL || 'http://localhost:4173');
+ await expect(page.locator('#status')).toHaveText('Saved locally and backed up');
+ const read=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('lostune-design-core'))),layers=page.locator('#layers button');
+ const original=await read();
+ await layers.nth(0).click();await layers.nth(1).click({modifiers:['Shift']});
+ page.once('dialog',d=>d.accept('Inner'));await page.locator('#group').click();
+ const inner=await read(),gid=inner.groups[0].id;
+ expect(inner.objects.map(({groupId,...o})=>o)).toEqual(original.objects);
+ await layers.nth(2).click({modifiers:['Shift']});
+ page.once('dialog',d=>d.accept('Outer'));await page.locator('#group').click();
+ const outer=await read();expect(outer.groups.length).toBe(2);expect(outer.groups.find(g=>g.id===gid).parentId).toBe(outer.groups[1].id);
+ await page.reload();await expect(page.locator('#groupTree button')).toHaveCount(2);
+ await page.locator('#groupTree button').filter({hasText:'Outer'}).click();
+ await expect(page.locator('#selectionInfo')).toHaveText('3 objects selected');
+ await page.keyboard.press('Shift+ArrowRight');const moved=await read();expect(moved.objects.slice(1).map(o=>o.x)).toEqual(outer.objects.slice(1).map(o=>o.x+10));
+ await page.locator('#undo').click();expect(await read()).toEqual(outer);
+ await page.locator('#ungroup').click();expect(await read()).toEqual(inner);
+ await page.locator('#undo').click();expect(await read()).toEqual(outer);
+});
+test('duplicated groups have independent IDs and deleting a group prunes metadata',async({page})=>{
+ await page.goto(process.env.DESIGN_LAB_URL || 'http://localhost:4173');
+ await expect(page.locator('#status')).toHaveText('Saved locally and backed up');
+ const read=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('lostune-design-core'))),layers=page.locator('#layers button');
+ await layers.first().click();await layers.nth(1).click({modifiers:['Shift']});
+ page.once('dialog',d=>d.accept('Pair'));await page.locator('#group').click();const original=await read();
+ await page.locator('#duplicate').click();const copy=await read();expect(copy.groups.length).toBe(2);expect(copy.objects.length).toBe(original.objects.length+2);
+ expect(copy.objects.at(-1).groupId).toBe(copy.groups[1].id);
+ expect(copy.groups[0].id).not.toBe(copy.groups[1].id);
+ await page.locator('#del').click();expect(await read()).toEqual(original);
+ await page.locator('#undo').click();expect(await read()).toEqual(copy);
+});
+test('group selection from canvas and individual layer editing preserve group membership',async({page})=>{
+ await page.goto(process.env.DESIGN_LAB_URL || 'http://localhost:4173');
+ await expect(page.locator('#status')).toHaveText('Saved locally and backed up');
+ const layers=page.locator('#layers button'),stage=page.locator('#stage'),read=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('lostune-design-core')));
+ await layers.first().click();await layers.nth(2).click({modifiers:['Shift']});
+ page.once('dialog',d=>d.accept('Pair'));await page.locator('#group').click();
+ await page.keyboard.press('Escape');
+ const p=await stage.evaluate(s=>{const q=new DOMPoint(620,360).matrixTransform(s.getScreenCTM());return {x:q.x,y:q.y}});
+ await page.mouse.click(p.x,p.y);await expect(page.locator('#selectionInfo')).toHaveText('2 objects selected');
+ await layers.first().click();await expect(stage.locator('[data-selection]')).toHaveCount(1);
+ const before=await read();
+ const input=page.locator('#props label').filter({hasText:/^text$/}).locator('input');await input.fill('GROUP MEMBER');await input.press('Tab');
+ const after=await read();expect(after.objects.at(-1).groupId).toBe(before.objects.at(-1).groupId);expect(after.objects.at(-1).text).toBe('GROUP MEMBER');
+});

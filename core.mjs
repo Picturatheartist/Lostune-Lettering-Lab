@@ -1,5 +1,5 @@
 export const TYPES=['rectangle','circle','star','text','button','pattern','icon','emblem'];
-const local=new Set(['id','name','x','y','masterId','overrides']);
+const local=new Set(['id','name','x','y','masterId','overrides','groupId']);
 const record=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
 const safe=v=>record(v)&&!Object.keys(v).some(k=>['__proto__','constructor','prototype'].includes(k));
 const id=v=>typeof v==='string'&&v.length>0;
@@ -11,8 +11,8 @@ function objectValid(o){return safe(o)&&id(o.id)&&TYPES.includes(o.type)&&['x','
  &&optional(o,['outerColor','shadowColor','symbolColor'],color)
  &&optional(o,['spacing','tracking','glyphRotation','glyphScale','curve','skew','weight','outerOutline','radius','progress','tier','metalWidth','relief','symbolScale','symbolRotation','modifierScale','shine'],Number.isFinite)}
 const motionValid=m=>safe(m)&&optional(m,['name'],v=>typeof v==='string')&&optional(m,['duration'],v=>Number.isFinite(v)&&v>0)&&optional(m,['intensity','stagger'],v=>Number.isFinite(v)&&v>=0)&&optional(m,['loop'],v=>typeof v==='boolean');
-export function resolve(d,o){const m=d.masters?.find(m=>m.id===o.masterId);if(!m)return o;const overrides=Object.fromEntries(Object.entries(o.overrides||{}).filter(([k])=>!local.has(k)));return {...o,...m.properties,...overrides,id:o.id,name:o.name,x:o.x,y:o.y,masterId:o.masterId,overrides:o.overrides}}
-export function valid(d){if(!safe(d)||d.schemaVersion!=='0.1.0'||!Array.isArray(d.objects)||d.objects.length>2000||(d.motion!==undefined&&!motionValid(d.motion)))return false;const masters=d.masters??[];if(!Array.isArray(masters)||!masters.every(m=>safe(m)&&id(m.id)&&objectValid(m.properties)&&!m.properties.masterId&&!m.properties.overrides)||new Set(masters.map(m=>m.id)).size!==masters.length)return false;const ids=new Set(masters.map(m=>m.id));return d.objects.every(o=>objectValid(o)&&(!o.masterId||ids.has(o.masterId))&&(o.overrides===undefined||safe(o.overrides))&&objectValid(resolve(d,o)))&&new Set(d.objects.map(o=>o.id)).size===d.objects.length}
+export function resolve(d,o){const m=d.masters?.find(m=>m.id===o.masterId);if(!m)return o;const overrides=Object.fromEntries(Object.entries(o.overrides||{}).filter(([k])=>!local.has(k)));return {...o,...m.properties,...overrides,id:o.id,name:o.name,x:o.x,y:o.y,masterId:o.masterId,overrides:o.overrides,groupId:o.groupId}}
+export function valid(d){if(!safe(d)||d.schemaVersion!=='0.1.0'||!Array.isArray(d.objects)||d.objects.length>2000||!validGroups(d)||(d.motion!==undefined&&!motionValid(d.motion)))return false;const masters=d.masters??[];if(!Array.isArray(masters)||!masters.every(m=>safe(m)&&id(m.id)&&objectValid(m.properties)&&!m.properties.masterId&&!m.properties.overrides&&m.properties.groupId===undefined)||new Set(masters.map(m=>m.id)).size!==masters.length)return false;const ids=new Set(masters.map(m=>m.id));return d.objects.every(o=>objectValid(o)&&(!o.masterId||ids.has(o.masterId))&&(o.overrides===undefined||safe(o.overrides))&&objectValid(resolve(d,o)))&&new Set(d.objects.map(o=>o.id)).size===d.objects.length}
 export function pack(d,name){if(!valid(d))throw Error('Invalid document');return {format:'lostune-project',version:1,name,document:d}}
 export function unpack(d){if(d?.format!==undefined&&(d.format!=='lostune-project'||d.version!==1))throw Error('Invalid or unsupported document');const v=d?.format==='lostune-project'?d.document:d;if(!valid(v))throw Error('Invalid or unsupported document');return v}
 
@@ -78,4 +78,68 @@ export function alignBounds(items,axis,edge){
 }
 export function snapDelta(anchor,delta,step){
  return Number.isFinite(step)&&step>0?Math.round((anchor+delta)/step)*step-anchor:delta;
+}
+
+/* Group hierarchy is optional, backwards-compatible metadata. Geometry and z-order
+   remain in document coordinates, so grouping never changes the artwork. */
+export function validGroups(d){
+ const groups=d.groups===undefined?[]:d.groups;
+ if(!Array.isArray(groups)||groups.length>2000||!groups.every(g=>safe(g)&&id(g.id)&&typeof g.name==='string'&&g.name.trim().length>0&&optional(g,['parentId'],id)))return false;
+ const map=new Map(groups.map(g=>[g.id,g]));
+ if(map.size!==groups.length||d.objects.some(o=>!safe(o)||map.has(o.id)||(o.groupId!==undefined&&!map.has(o.groupId))))return false;
+ for(const g of groups){let p=g;const seen=new Set();while(p){if(seen.has(p.id))return false;seen.add(p.id);if(p.parentId===undefined)break;p=map.get(p.parentId);if(!p)return false}}
+ return true;
+}
+export function groupMembers(d,groupId){
+ const ids=new Set([groupId]);let changed=true;
+ while(changed){changed=false;for(const g of d.groups||[])if(ids.has(g.parentId)&&!ids.has(g.id)){ids.add(g.id);changed=true}}
+ return d.objects.filter(o=>ids.has(o.groupId));
+}
+export function topGroup(d,object){
+ const map=new Map((d.groups||[]).map(g=>[g.id,g]));let g=map.get(object?.groupId);
+ while(g?.parentId&&map.has(g.parentId))g=map.get(g.parentId);
+ return g?.id;
+}
+// Represent a selection as complete groups and individual objects, without overlap.
+export function selectionUnits(d,ids){
+ const chosen=new Set(ids),groups=d.groups||[],complete=new Set(groups.filter(g=>{const members=groupMembers(d,g.id);return members.length&&members.every(o=>chosen.has(o.id))}).map(g=>g.id));
+ const units=[];
+ function covered(parent){while(parent){if(complete.has(parent))return true;parent=groups.find(g=>g.id===parent)?.parentId}return false}
+ for(const g of groups)if(complete.has(g.id)&&!covered(g.parentId))units.push({kind:'group',id:g.id,parentId:g.parentId});
+ for(const o of d.objects)if(chosen.has(o.id)&&!covered(o.groupId))units.push({kind:'object',id:o.id,parentId:o.groupId});
+ return units;
+}
+export function groupingPlan(d,ids){
+ const units=selectionUnits(d,ids);
+ if(units.length<2||units.some(u=>u.parentId!==units[0].parentId))return null;
+ return {units,parentId:units[0].parentId};
+}
+export function createGroup(d,ids,newId,name){
+ const plan=groupingPlan(d,ids);
+ if(!plan||!id(newId)||!name?.trim()||(d.groups||[]).some(g=>g.id===newId)||d.objects.some(o=>o.id===newId))return null;
+ const group={id:newId,name:name.trim()};if(plan.parentId!==undefined)group.parentId=plan.parentId;
+ const groupIds=new Set(plan.units.filter(u=>u.kind==='group').map(u=>u.id)),objectIds=new Set(plan.units.filter(u=>u.kind==='object').map(u=>u.id));
+ return {...d,groups:[...(d.groups||[]).map(g=>groupIds.has(g.id)?{...g,parentId:newId}:g),group],objects:d.objects.map(o=>objectIds.has(o.id)?{...o,groupId:newId}:o)};
+}
+export function removeGroup(d,id){
+ const group=d.groups?.find(g=>g.id===id);if(!group)return null;
+ function reparent(value,key){const result={...value};if(group.parentId===undefined)delete result[key];else result[key]=group.parentId;return result}
+ return {...d,groups:d.groups.filter(g=>g.id!==id).map(g=>g.parentId===id?reparent(g,'parentId'):g),objects:d.objects.map(o=>o.groupId===id?reparent(o,'groupId'):o)};
+}
+export function pruneGroups(d){
+ if(!d.groups)return d;
+ const used=new Set(d.objects.map(o=>o.groupId).filter(Boolean)),map=new Map(d.groups.map(g=>[g.id,g]));
+ for(const id of used){const p=map.get(id)?.parentId;if(p)used.add(p)}
+ return {...d,groups:d.groups.filter(g=>used.has(g.id))};
+}
+// Full selected subtrees are cloned with fresh IDs; partial child selections
+// duplicate inside their original parent. Shared masters remain linked.
+export function duplicateGrouped(d,ids,newId,offset=20){
+ const chosen=new Set(ids),objects=d.objects.filter(o=>chosen.has(o.id)),groups=d.groups||[],map=new Map(),units=selectionUnits(d,chosen);
+ const roots=new Set(units.filter(u=>u.kind==='group').map(u=>u.id));
+ function inCopy(g){let p=g;while(p){if(roots.has(p.id))return true;p=groups.find(x=>x.id===p.parentId)}return false}
+ const copyGroups=groups.filter(inCopy);for(const g of copyGroups)map.set(g.id,newId());
+ const addedGroups=copyGroups.map(g=>({...g,id:map.get(g.id),name:roots.has(g.id)?g.name+' copy':g.name,...(g.parentId!==undefined?{parentId:map.get(g.parentId)||g.parentId}:{})}));
+ const copies=objects.map(o=>({...JSON.parse(JSON.stringify(o)),id:newId(),name:o.name+' copy',x:o.x+offset,y:o.y+offset,...(o.groupId!==undefined?{groupId:map.get(o.groupId)||o.groupId}:{})}));
+ return {document:{...d,...(d.groups||addedGroups.length?{groups:[...groups,...addedGroups]}:{}),objects:[...d.objects,...copies]},ids:copies.map(o=>o.id)};
 }

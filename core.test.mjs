@@ -72,3 +72,33 @@ test('geometry bounds alignment uses edges rather than object anchors',()=>{
 test('grid snapping computes a common movement delta from the primary anchor',()=>{
  assert.equal(snapDelta(23,6,10),7);assert.equal(snapDelta(23,-9,10),-13);assert.equal(snapDelta(23,6,0),6);
 });
+
+import {validGroups,groupMembers,groupingPlan,createGroup,removeGroup,pruneGroups,duplicateGrouped,topGroup} from './core.mjs';
+test('nested grouping preserves artwork and original layer order',()=>{
+ const items=['a','b','c'].map((id,i)=>({...o,id,x:i*20}));
+ const base={...d,objects:items};
+ const g1=createGroup(base,['a','b'],'g1','First');
+ const g2=createGroup(g1,['a','b','c'],'g2','Outer');
+ assert.equal(valid(g2),true);assert.equal(topGroup(g2,g2.objects[0]),'g2');
+ assert.deepEqual(groupMembers(g2,'g2').map(o=>o.id),['a','b','c']);
+ assert.deepEqual(g2.objects.map(({groupId,...o})=>o),items);
+ assert.equal(groupingPlan(g2,['a','c']),null);
+ const removed=removeGroup(g2,'g2');assert.deepEqual(removed,g1);
+ assert.deepEqual(removeGroup(removed,'g1').objects,items);
+});
+test('invalid group hierarchies are rejected and empty ancestors pruned',()=>{
+ const base={...d,objects:[{...o,groupId:'a'}]};
+ assert.equal(validGroups({...base,groups:[{id:'a',name:'A',parentId:'b'},{id:'b',name:'B',parentId:'a'}]}),false);
+ assert.equal(validGroups({...base,groups:[{id:'a',name:'A',parentId:'missing'}]}),false);
+ assert.equal(validGroups(base),false);
+ const nested={...base,groups:[{id:'a',name:'A',parentId:'b'},{id:'b',name:'B'}]};
+ assert.equal(valid(nested),true);assert.deepEqual(pruneGroups({...nested,objects:[]}).groups,[]);
+});
+test('duplicating a complete group creates independent hierarchy IDs and retains masters',()=>{
+ const base={...d,objects:[{...o,id:'a',groupId:'g',masterId:'m',overrides:{scale:2}},{...o,id:'b',groupId:'g'}],groups:[{id:'g',name:'Group'}],masters:[{id:'m',properties:o}]};
+ let n=0;const next=duplicateGrouped(base,['a','b'],()=> 'new'+ ++n);
+ assert.equal(valid(next.document),true);assert.equal(next.document.groups.length,2);
+ assert.equal(next.document.objects[2].groupId,next.document.objects[3].groupId);
+ assert.notEqual(next.document.objects[2].groupId,'g');assert.equal(next.document.objects[2].masterId,'m');
+ assert.deepEqual(next.document.masters,base.masters);assert.equal(resolve(next.document,next.document.objects[2]).groupId,next.document.objects[2].groupId);
+});

@@ -48,3 +48,7 @@ Artboard queries and motion access now live in a shared, TypeScript-checked ES m
 ### Document engine migration (increment 2)
 
 Instance resolution and selection lock queries now live in a TypeScript-checked module. The legacy core re-exports both functions. Regression coverage verifies facade identity, local metadata precedence, lock selection and non-mutation. Public validation also checks the new runtime dependency.
+
+### Document engine migration (increment 3)
+
+Group hierarchy queries and selection planning are isolated in a TypeScript-checked module, with the legacy facade retained. Group mutations and runtime validation remain in core.mjs. Regression coverage checks nested and partial selections, sibling grouping constraints and non-mutation. Public validation checks the additional runtime dependency.

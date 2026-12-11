@@ -199,3 +199,15 @@ test('instance module preserves legacy facade and local placement metadata',()=>
  assert.equal(isSelectionLocked(document,new Set([original.id])),true);assert.equal(isSelectionLocked(document,[]),false);
  assert.equal(JSON.stringify(document),before);
 });
+
+import {groupMembers as membersFromModule,topGroup as rootFromModule,selectionUnits as unitsFromModule,groupingPlan as planFromModule} from './src/core/document/groups.mjs';
+test('group query module handles nested and partial selections without mutation',()=>{
+ const document={...d,groups:[{id:'outer',name:'Outer'},{id:'inner',name:'Inner',parentId:'outer'}],objects:[{...o,groupId:'inner'},{...o,id:'b',groupId:'outer'},{...o,id:'c'}]};
+ const before=JSON.stringify(document);
+ assert.deepEqual(membersFromModule(document,'outer').map(o=>o.id),['a','b']);
+ assert.equal(rootFromModule(document,document.objects[0]),'outer');
+ assert.deepEqual(unitsFromModule(document,['a','b','c']),[{kind:'group',id:'outer',parentId:undefined},{kind:'object',id:'c',parentId:undefined}]);
+ assert.equal(planFromModule(document,['a','c']),null);
+ assert.equal(planFromModule(document,['a','b','c']).units.length,2);
+ assert.equal(JSON.stringify(document),before);
+});

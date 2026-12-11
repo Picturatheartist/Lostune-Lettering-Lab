@@ -60,6 +60,7 @@ jobs:
       - run: node --check editor.mjs
       - run: node --check src/core/document/artboards.mjs
       - run: node --check src/core/document/instances.mjs
+      - run: node --check src/core/document/groups.mjs
       - run: node --test core.test.mjs
   browser:
     runs-on: ubuntu-24.04
@@ -128,7 +129,7 @@ jobs:
           for i in {1..60}; do
             check_head
             match=true
-            for file in index.html core.mjs editor.mjs src/core/document/artboards.mjs src/core/document/instances.mjs; do
+            for file in index.html core.mjs editor.mjs src/core/document/artboards.mjs src/core/document/instances.mjs src/core/document/groups.mjs; do
               if ! curl -fsS --max-time 15 -H 'Cache-Control: no-cache' "${DESIGN_LAB_URL}$file?sha=${GITHUB_SHA}&attempt=$i" -o "/tmp/deployed-${file//\//_}" || ! cmp -s "$file" "/tmp/deployed-${file//\//_}"; then
                 match=false
               fi
@@ -147,7 +148,7 @@ jobs:
           set -euo pipefail
           head=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
           [[ "$head" == "$GITHUB_SHA" ]]
-          for file in index.html core.mjs editor.mjs src/core/document/artboards.mjs src/core/document/instances.mjs; do
+          for file in index.html core.mjs editor.mjs src/core/document/artboards.mjs src/core/document/instances.mjs src/core/document/groups.mjs; do
             curl -fsS --max-time 15 -H 'Cache-Control: no-cache' "${DESIGN_LAB_URL}$file?sha=${GITHUB_SHA}&verify=$GITHUB_RUN_ID" -o "/tmp/deployed-${file//\//_}"
             cmp "$file" "/tmp/deployed-${file//\//_}"
           done

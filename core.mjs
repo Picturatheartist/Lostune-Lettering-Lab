@@ -1,3 +1,5 @@
+import {groupMembers,selectionUnits,groupingPlan} from './src/core/document/groups.mjs';
+export {groupMembers,topGroup,selectionUnits,groupingPlan} from './src/core/document/groups.mjs';
 import {resolve} from './src/core/document/instances.mjs';
 export {resolve,selectionLocked} from './src/core/document/instances.mjs';
 import {DEFAULT_BOARD,artboardsOf,boardOf,boardObjects,boardMotion} from './src/core/document/artboards.mjs';
@@ -91,30 +93,6 @@ export function validGroups(d){
  if(map.size!==groups.length||d.objects.some(o=>!safe(o)||map.has(o.id)||(o.groupId!==undefined&&!map.has(o.groupId))))return false;
  for(const g of groups){let p=g;const seen=new Set();while(p){if(seen.has(p.id))return false;seen.add(p.id);if(p.parentId===undefined)break;p=map.get(p.parentId);if(!p)return false}}
  return true;
-}
-export function groupMembers(d,groupId){
- const ids=new Set([groupId]);let changed=true;
- while(changed){changed=false;for(const g of d.groups||[])if(ids.has(g.parentId)&&!ids.has(g.id)){ids.add(g.id);changed=true}}
- return d.objects.filter(o=>ids.has(o.groupId));
-}
-export function topGroup(d,object){
- const map=new Map((d.groups||[]).map(g=>[g.id,g]));let g=map.get(object?.groupId);
- while(g?.parentId&&map.has(g.parentId))g=map.get(g.parentId);
- return g?.id;
-}
-// Represent a selection as complete groups and individual objects, without overlap.
-export function selectionUnits(d,ids){
- const chosen=new Set(ids),groups=d.groups||[],complete=new Set(groups.filter(g=>{const members=groupMembers(d,g.id);return members.length&&members.every(o=>chosen.has(o.id))}).map(g=>g.id));
- const units=[];
- function covered(parent){while(parent){if(complete.has(parent))return true;parent=groups.find(g=>g.id===parent)?.parentId}return false}
- for(const g of groups)if(complete.has(g.id)&&!covered(g.parentId))units.push({kind:'group',id:g.id,parentId:g.parentId});
- for(const o of d.objects)if(chosen.has(o.id)&&!covered(o.groupId))units.push({kind:'object',id:o.id,parentId:o.groupId});
- return units;
-}
-export function groupingPlan(d,ids){
- const units=selectionUnits(d,ids);
- if(units.length<2||units.some(u=>u.parentId!==units[0].parentId))return null;
- return {units,parentId:units[0].parentId};
 }
 export function createGroup(d,ids,newId,name){
  const plan=groupingPlan(d,ids);

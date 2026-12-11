@@ -53,3 +53,21 @@ test('recover newer active project from IndexedDB',async({page})=>{
  await page.reload();
  await expect(page.locator('#stage g[data-id]')).toHaveCount(expected);
 });
+
+test('deleted project is not restored from stale backup',async({page})=>{
+ await page.goto('http://localhost:4173');
+ await expect.poll(()=>page.evaluate(()=>!!localStorage.getItem('lostune-project-index'))).toBe(true);
+ page.once('dialog',d=>d.accept('Delete me'));
+ await page.locator('#newProject').click();
+ const stale=await page.evaluate(()=>{const i=JSON.parse(localStorage.getItem('lostune-project-index'));return i.projectList.find(p=>p.id===i.activeProject)});
+ page.once('dialog',d=>d.accept());
+ await page.locator('#deleteProject').click();
+ await expect(page.locator('#projects option')).toHaveCount(1);
+ await page.evaluate(async p=>{
+ const db=await new Promise((resolve,reject)=>{const r=indexedDB.open('LostuneDesignLab',1);r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)});
+ await new Promise((resolve,reject)=>{const tx=db.transaction('projects','readwrite');tx.objectStore('projects').put(p);tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error)});db.close();
+ },stale);
+ await page.reload();
+ await expect.poll(()=>page.evaluate(async()=>{const db=await new Promise((resolve,reject)=>{const r=indexedDB.open('LostuneDesignLab',1);r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)});db.close();return document.querySelectorAll('#projects option').length})).toBe(1);
+ await expect(page.locator('#projects option')).toHaveCount(1);
+});

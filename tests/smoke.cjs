@@ -71,3 +71,28 @@ test('deleted project is not restored from stale backup',async({page})=>{
  await expect.poll(()=>page.evaluate(async()=>{const db=await new Promise((resolve,reject)=>{const r=indexedDB.open('LostuneDesignLab',1);r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)});db.close();return document.querySelectorAll('#projects option').length})).toBe(1);
  await expect(page.locator('#projects option')).toHaveCount(1);
 });
+
+test('project documents remain independent and deletion survives loss of local storage',async({page})=>{
+ await page.goto('http://localhost:4173');
+ await expect.poll(()=>page.evaluate(()=>!!localStorage.getItem('lostune-project-index'))).toBe(true);
+ const first=await page.locator('#projects').inputValue();
+ const count=await page.locator('#stage g[data-id]').count();
+ await page.locator('#add').click();
+ page.once('dialog',d=>d.accept('Independent'));
+ await page.locator('#newProject').click();
+ await expect(page.locator('#stage g[data-id]')).toHaveCount(count);
+ const second=await page.locator('#projects').inputValue();
+ await page.locator('#projects').selectOption(first);
+ await expect(page.locator('#stage g[data-id]')).toHaveCount(count+1);
+ await page.locator('#projects').selectOption(second);
+ page.once('dialog',d=>d.accept());
+ await page.locator('#deleteProject').click();
+ await page.evaluate(async()=>{
+ const db=await new Promise((resolve,reject)=>{const r=indexedDB.open('LostuneDesignLab',1);r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)});
+ await new Promise((resolve,reject)=>{const tx=db.transaction('projects','readonly');tx.objectStore('projects').getAll();tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error)});db.close();
+ localStorage.clear();
+ });
+ await page.reload();
+ await expect(page.locator('#projects option[value="'+first+'"]')).toHaveCount(1);
+ await expect(page.locator('#projects option[value="'+second+'"]')).toHaveCount(0);
+});

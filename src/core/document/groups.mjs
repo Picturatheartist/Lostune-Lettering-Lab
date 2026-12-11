@@ -49,7 +49,7 @@ export function createGroup(d,ids,newId,name){
 export function removeGroup(d,id){
  const group=d.groups?.find(g=>g.id===id);if(!group||!d.groups)return null;
  const parent=group.parentId;
- /** @template T @param {T} value @param {keyof T} key @returns {T} */
+ /** @template {object} T @param {T} value @param {keyof T} key @returns {T} */
  function reparent(value,key){const result={...value};if(parent===undefined)delete result[key];else Object.assign(result,{[key]:parent});return result}
  return {...d,groups:d.groups.filter(g=>g.id!==id).map(g=>g.parentId===id?reparent(g,'parentId'):g),objects:d.objects.map(o=>o.groupId===id?reparent(o,'groupId'):o)};
 }
@@ -69,7 +69,12 @@ export function duplicateGrouped(d,ids,newId,offset=20){
  const map=new Map();
  const roots=new Set(units.filter(u=>u.kind==='group').map(u=>u.id));
  /** @param {GraphicGroup} g */
- function inCopy(g){/** @type {GraphicGroup|undefined} */ let p=g;while(p){if(roots.has(p.id))return true;p=groups.find(x=>x.id===p?.parentId)}return false}
+ function inCopy(g){
+  /** @type {GraphicGroup|undefined} */
+  let current=g;
+  while(current){if(roots.has(current.id))return true;const parentId=current.parentId;current=groups.find(x=>x.id===parentId)}
+  return false;
+ }
  const copyGroups=groups.filter(inCopy);for(const g of copyGroups)map.set(g.id,newId());
  const addedGroups=copyGroups.map(g=>({...g,id:/** @type {string} */(map.get(g.id)),name:roots.has(g.id)?g.name+' copy':g.name,...(g.parentId!==undefined?{parentId:map.get(g.parentId)||g.parentId}:{})}));
  const copies=objects.map(o=>{

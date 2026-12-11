@@ -228,3 +228,25 @@ test('group mutation module preserves source and nested hierarchy across duplica
  assert.equal(pruneFromModule({...outer,objects:[]}).groups.length,0);
  assert.equal(JSON.stringify(source),before);
 });
+
+import {addArtboard as addBoardModule,duplicateArtboard as duplicateBoardModule,deleteArtboard as deleteBoardModule,replaceBoardObjects as replaceBoardModule} from './src/core/document/artboards.mjs';
+test('artboard mutation module preserves motion, local metadata and source document',()=>{
+ const source={...d,motion:{name:'Impact Pop',duration:2},objects:[{...o,locked:true}]};
+ const before=JSON.stringify(source);
+ let sequence=0;
+ const copy=duplicateBoardModule(source,'default','second','Second',()=>`board-copy-${++sequence}`);
+ assert.equal(valid(copy),true);
+ assert.deepEqual(copy.artboards[1].motion,source.motion);
+ assert.notEqual(copy.artboards[1].motion,source.motion);
+ assert.equal(copy.objects[1].locked,true);
+ assert.equal(copy.objects[1].artboardId,'second');
+ assert.equal(addBoardModule(copy,'second','Duplicate'),null);
+ const replaced=replaceBoardModule(copy,'second',[{...o,id:'replacement'}]);
+ assert.equal(valid(replaced),true);
+ assert.equal(replaced.objects[0].id,o.id);
+ const remaining=deleteBoardModule(replaced,'default');
+ assert.equal(valid(remaining),true);
+ assert.equal(remaining.motion,undefined);
+ assert.equal(remaining.objects[0].artboardId,'second');
+ assert.equal(JSON.stringify(source),before);
+});

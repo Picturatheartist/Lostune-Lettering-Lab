@@ -56,3 +56,7 @@ Group hierarchy queries and selection planning are isolated in a TypeScript-chec
 ### Document engine migration (increment 4)
 
 Group creation, removal, pruning and duplication join hierarchy queries in the TypeScript-checked groups module. The legacy facade and schema remain unchanged. Group validation still resides in core.mjs. Added regression coverage for nested duplication, ungrouping and source immutability.
+
+### Document engine migration (increment 5)
+
+Artboard creation, removal, duplication and replacement are now in the TypeScript-checked artboards module. Layer ordering and runtime validation remain in core.mjs. The legacy facade remains compatible. Added regression coverage for motion cloning, locks, board isolation and source immutability.

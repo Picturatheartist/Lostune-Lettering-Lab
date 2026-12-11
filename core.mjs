@@ -3,7 +3,7 @@ export {groupMembers,topGroup,selectionUnits,groupingPlan,createGroup,removeGrou
 import {resolve} from './src/core/document/instances.mjs';
 export {resolve,selectionLocked} from './src/core/document/instances.mjs';
 import {DEFAULT_BOARD,artboardsOf,boardOf,boardObjects,boardMotion} from './src/core/document/artboards.mjs';
-export {DEFAULT_BOARD,artboardsOf,boardOf,boardObjects,boardMotion,setBoardMotion} from './src/core/document/artboards.mjs';
+export {DEFAULT_BOARD,artboardsOf,boardOf,boardObjects,boardMotion,setBoardMotion,addArtboard,deleteArtboard,duplicateArtboard,replaceBoardObjects} from './src/core/document/artboards.mjs';
 export const TYPES=['rectangle','circle','star','text','button','pattern','icon','emblem'];
 const record=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
 const safe=v=>record(v)&&!Object.keys(v).some(k=>['__proto__','constructor','prototype'].includes(k));
@@ -140,30 +140,6 @@ export function validArtboards(d){
  const groupBoards=new Map();
  for(const o of d.objects){let gid=o.groupId;while(gid){const b=boardOf(o);if(groupBoards.has(gid)&&groupBoards.get(gid)!==b)return false;groupBoards.set(gid,b);gid=d.groups?.find(g=>g.id===gid)?.parentId}}
  return true;
-}
-export function addArtboard(d,newId,name){
- if(!id(newId)||!name?.trim()||artboardsOf(d).length>=100||artboardsOf(d).some(b=>b.id===newId))return null;
- return {...d,artboards:[...artboardsOf(d),{id:newId,name:name.trim()}]};
-}
-export function deleteArtboard(d,board){
- const boards=artboardsOf(d);if(boards.length<=1||!boards.some(b=>b.id===board))return null;
- const next={...d,artboards:boards.filter(b=>b.id!==board),objects:d.objects.filter(o=>boardOf(o)!==board)};
- if(board===DEFAULT_BOARD)delete next.motion;
- return pruneGroups(next);
-}
-export function duplicateArtboard(d,board,newId,name,newObjectId){
- if(!artboardsOf(d).some(b=>b.id===board))return null;
- const added=addArtboard(d,newId,name);if(!added)return null;
- const originals=boardObjects(d,board);if(d.objects.length+originals.length>2000)return null;
- const copy=duplicateGrouped(added,originals.map(o=>o.id),newObjectId,0),ids=new Set(copy.ids);
- const next={...copy.document,objects:copy.document.objects.map(o=>ids.has(o.id)?{...o,artboardId:newId}:o)};
- const m=boardMotion(d,board);if(m)next.artboards=next.artboards.map(b=>b.id===newId?{...b,motion:JSON.parse(JSON.stringify(m))}:b);
- return next;
-}
-export function replaceBoardObjects(d,board,objects){
- const retained=d.objects.filter(o=>boardOf(o)!==board);
- const placed=objects.map(o=>board===DEFAULT_BOARD?o:{...o,artboardId:board});
- return pruneGroups({...d,objects:[...retained,...placed]});
 }
 export function reorderBoardSelection(d,board,ids,direction){
  const reordered=reorderSelection(boardObjects(d,board),ids,direction);let i=0;

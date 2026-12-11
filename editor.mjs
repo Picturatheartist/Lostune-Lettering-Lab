@@ -62,8 +62,8 @@ function renderAssets(){
  const chosen=doc.assets?.find(a=>a.id===picker.value);
  $('insertAsset').disabled=!chosen;$('deleteAsset').disabled=!chosen;
  const preview=$('assetPreview');preview.replaceChildren();
- if(!chosen){preview.hidden=true;return}
- preview.hidden=false;renderScope='asset-preview';clipCounter=0;
+ if(!chosen){preview.setAttribute('hidden','');return}
+ preview.removeAttribute('hidden');renderScope='asset-preview';clipCounter=0;
  for(const o of chosen.objects){if(!o.visible)continue;const g=el('g',{transform:'translate('+o.x+' '+o.y+') rotate('+o.rotation+') scale('+o.scale+')',opacity:o.opacity});artwork(g,o);preview.append(g)}
  const b=preview.getBBox();preview.setAttribute('viewBox',[b.x-12,b.y-12,Math.max(24,b.width+24),Math.max(24,b.height+24)].join(' '));
 }

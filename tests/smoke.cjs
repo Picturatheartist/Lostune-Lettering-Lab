@@ -594,8 +594,17 @@ test('saved editable assets persist and insert independent copies into other boa
  const original=await read();
  page.once('dialog',d=>d.accept('Reusable pair'));await page.locator('#captureAsset').click();
  const saved=await read(),asset=saved.assets[0];expect(saved.objects).toEqual(original.objects);expect(asset.objects.length).toBe(2);expect(asset.groups.length).toBe(1);
- await page.reload();await page.locator('#assets').selectOption(asset.id);
- await expect(page.locator('#assetPreview')).toBeVisible();
+ await page.reload();await expect(page.locator('#status')).toHaveText('Saved locally and backed up');
+ const preview=page.locator('#assetPreview');
+ await expect(preview).toBeHidden();
+ await page.locator('#assets').selectOption(asset.id);
+ await expect(preview).toBeVisible();
+ await expect(preview.locator(':scope > g')).toHaveCount(2);
+ const bounds=await preview.evaluate(s=>{const b=s.getBBox(),v=s.viewBox.baseVal;return {width:b.width,height:b.height,viewWidth:v.width,viewHeight:v.height}});
+ expect(bounds.width).toBeGreaterThan(0);expect(bounds.height).toBeGreaterThan(0);
+ expect(bounds.viewWidth).toBeGreaterThan(bounds.width);expect(bounds.viewHeight).toBeGreaterThan(bounds.height);
+ await page.locator('#assets').selectOption('');await expect(preview).toBeHidden();
+ await page.locator('#assets').selectOption(asset.id);await expect(preview).toBeVisible();
  page.once('dialog',d=>d.accept('New board'));await page.locator('#addArtboard').click();
  const board=await page.locator('#artboards').inputValue();await page.locator('#assets').selectOption(asset.id);await page.locator('#insertAsset').click();
  const next=await read(),copies=next.objects.filter(o=>o.artboardId===board);
@@ -603,7 +612,7 @@ test('saved editable assets persist and insert independent copies into other boa
  expect(next.objects.slice(0,original.objects.length)).toEqual(original.objects);
  await page.locator('#undo').click();await expect(page.locator('#stage g[data-id]')).toHaveCount(0);
  await page.locator('#redo').click();await expect(page.locator('#stage g[data-id]')).toHaveCount(2);
- page.once('dialog',d=>d.accept());await page.locator('#deleteAsset').click();expect((await read()).assets).toEqual([]);await expect(page.locator('#stage g[data-id]')).toHaveCount(2);
+ page.once('dialog',d=>d.accept());await page.locator('#deleteAsset').click();expect((await read()).assets).toEqual([]);await expect(page.locator('#stage g[data-id]')).toHaveCount(2);await expect(preview).toBeHidden();
 });
 test('template insertion adds editable artwork without replacing existing layers',async({page})=>{
  await page.goto(process.env.DESIGN_LAB_URL || 'http://localhost:4173');

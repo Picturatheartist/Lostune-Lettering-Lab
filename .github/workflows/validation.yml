@@ -3,6 +3,11 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      deployed:
+        description: Test public GitHub Pages deployment
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -25,7 +30,9 @@ jobs:
           node-version: '22'
       - run: npm install --no-save @playwright/test@1.51.1
       - run: npx playwright install --with-deps chromium
-      - run: |
+      - env:
+          DESIGN_LAB_URL: ${{ inputs.deployed && 'https://picturatheartist.github.io/Lostune-Lettering-Lab/' || 'http://localhost:4173' }}
+        run: |
           python3 -m http.server 4173 &
           for i in {1..30}; do curl -fsS http://localhost:4173/ >/dev/null && break; sleep 1; done
           cp tests/smoke.cjs tests/smoke.spec.cjs

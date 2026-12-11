@@ -116,3 +116,11 @@ test('SVG and PNG exports contain valid artwork',async({page})=>{
  expect(png.readUInt32BE(16)).toBe(1920);
  expect(png.readUInt32BE(20)).toBe(1080);
 });
+
+test('quota failure reports successful IndexedDB fallback',async({page})=>{
+ await page.goto(process.env.DESIGN_LAB_URL || 'http://localhost:4173');
+ await expect(page.locator('#status')).toHaveText('Saved locally and backed up');
+ await page.evaluate(()=>{const original=Storage.prototype.setItem;Storage.prototype.setItem=function(key,value){if(key==='lostune-project-index')throw new DOMException('Quota exceeded','QuotaExceededError');return original.call(this,key,value)}});
+ await page.locator('#save').click();
+ await expect(page.locator('#status')).toHaveText('Saved to IndexedDB only');
+});

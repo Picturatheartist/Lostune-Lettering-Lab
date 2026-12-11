@@ -1,5 +1,5 @@
-import {groupMembers,selectionUnits,groupingPlan} from './src/core/document/groups.mjs';
-export {groupMembers,topGroup,selectionUnits,groupingPlan} from './src/core/document/groups.mjs';
+import {groupMembers,createGroup,removeGroup,pruneGroups,duplicateGrouped} from './src/core/document/groups.mjs';
+export {groupMembers,topGroup,selectionUnits,groupingPlan,createGroup,removeGroup,pruneGroups,duplicateGrouped} from './src/core/document/groups.mjs';
 import {resolve} from './src/core/document/instances.mjs';
 export {resolve,selectionLocked} from './src/core/document/instances.mjs';
 import {DEFAULT_BOARD,artboardsOf,boardOf,boardObjects,boardMotion} from './src/core/document/artboards.mjs';
@@ -94,36 +94,6 @@ export function validGroups(d){
  for(const g of groups){let p=g;const seen=new Set();while(p){if(seen.has(p.id))return false;seen.add(p.id);if(p.parentId===undefined)break;p=map.get(p.parentId);if(!p)return false}}
  return true;
 }
-export function createGroup(d,ids,newId,name){
- const plan=groupingPlan(d,ids);
- if(!plan||!id(newId)||!name?.trim()||(d.groups||[]).some(g=>g.id===newId)||d.objects.some(o=>o.id===newId))return null;
- const group={id:newId,name:name.trim()};if(plan.parentId!==undefined)group.parentId=plan.parentId;
- const groupIds=new Set(plan.units.filter(u=>u.kind==='group').map(u=>u.id)),objectIds=new Set(plan.units.filter(u=>u.kind==='object').map(u=>u.id));
- return {...d,groups:[...(d.groups||[]).map(g=>groupIds.has(g.id)?{...g,parentId:newId}:g),group],objects:d.objects.map(o=>objectIds.has(o.id)?{...o,groupId:newId}:o)};
-}
-export function removeGroup(d,id){
- const group=d.groups?.find(g=>g.id===id);if(!group)return null;
- function reparent(value,key){const result={...value};if(group.parentId===undefined)delete result[key];else result[key]=group.parentId;return result}
- return {...d,groups:d.groups.filter(g=>g.id!==id).map(g=>g.parentId===id?reparent(g,'parentId'):g),objects:d.objects.map(o=>o.groupId===id?reparent(o,'groupId'):o)};
-}
-export function pruneGroups(d){
- if(!d.groups)return d;
- const used=new Set(d.objects.map(o=>o.groupId).filter(Boolean)),map=new Map(d.groups.map(g=>[g.id,g]));
- for(const id of used){const p=map.get(id)?.parentId;if(p)used.add(p)}
- return {...d,groups:d.groups.filter(g=>used.has(g.id))};
-}
-// Full selected subtrees are cloned with fresh IDs; partial child selections
-// duplicate inside their original parent. Shared masters remain linked.
-export function duplicateGrouped(d,ids,newId,offset=20){
- const chosen=new Set(ids),objects=d.objects.filter(o=>chosen.has(o.id)),groups=d.groups||[],map=new Map(),units=selectionUnits(d,chosen);
- const roots=new Set(units.filter(u=>u.kind==='group').map(u=>u.id));
- function inCopy(g){let p=g;while(p){if(roots.has(p.id))return true;p=groups.find(x=>x.id===p.parentId)}return false}
- const copyGroups=groups.filter(inCopy);for(const g of copyGroups)map.set(g.id,newId());
- const addedGroups=copyGroups.map(g=>({...g,id:map.get(g.id),name:roots.has(g.id)?g.name+' copy':g.name,...(g.parentId!==undefined?{parentId:map.get(g.parentId)||g.parentId}:{})}));
- const copies=objects.map(o=>({...JSON.parse(JSON.stringify(o)),id:newId(),name:o.name+' copy',x:o.x+offset,y:o.y+offset,...(o.groupId!==undefined?{groupId:map.get(o.groupId)||o.groupId}:{})}));
- return {document:{...d,...(d.groups||addedGroups.length?{groups:[...groups,...addedGroups]}:{}),objects:[...d.objects,...copies]},ids:copies.map(o=>o.id)};
-}
-
 // Workspace preferences never belong to the artwork document.
 export const PANEL_LIMITS=Object.freeze({library:[160,420,244],layers:[145,350,174],inspector:[185,440,244]});
 export function normalizeWorkspace(value){

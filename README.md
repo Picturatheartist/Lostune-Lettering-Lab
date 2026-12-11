@@ -52,3 +52,7 @@ Instance resolution and selection lock queries now live in a TypeScript-checked 
 ### Document engine migration (increment 3)
 
 Group hierarchy queries and selection planning are isolated in a TypeScript-checked module, with the legacy facade retained. Group mutations and runtime validation remain in core.mjs. Regression coverage checks nested and partial selections, sibling grouping constraints and non-mutation. Public validation checks the additional runtime dependency.
+
+### Document engine migration (increment 4)
+
+Group creation, removal, pruning and duplication join hierarchy queries in the TypeScript-checked groups module. The legacy facade and schema remain unchanged. Group validation still resides in core.mjs. Added regression coverage for nested duplication, ungrouping and source immutability.

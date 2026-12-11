@@ -211,3 +211,20 @@ test('group query module handles nested and partial selections without mutation'
  assert.equal(planFromModule(document,['a','b','c']).units.length,2);
  assert.equal(JSON.stringify(document),before);
 });
+
+import {createGroup as createFromModule,removeGroup as removeFromModule,pruneGroups as pruneFromModule,duplicateGrouped as duplicateFromModule} from './src/core/document/groups.mjs';
+test('group mutation module preserves source and nested hierarchy across duplicate and ungroup',()=>{
+ const source={...d,objects:[o,{...o,id:'b'},{...o,id:'c'}]};
+ const before=JSON.stringify(source);
+ const inner=createFromModule(source,['a','b'],'inner','Inner');
+ const outer=createFromModule(inner,['a','b','c'],'outer','Outer');
+ let sequence=0;
+ const copy=duplicateFromModule(outer,['a','b','c'],()=>`copy-${++sequence}`,0);
+ assert.equal(valid(copy.document),true);
+ assert.equal(copy.ids.length,3);
+ const ungrouped=removeFromModule(outer,'outer');
+ assert.equal(valid(ungrouped),true);
+ assert.equal(ungrouped.groups[0].parentId,undefined);
+ assert.equal(pruneFromModule({...outer,objects:[]}).groups.length,0);
+ assert.equal(JSON.stringify(source),before);
+});

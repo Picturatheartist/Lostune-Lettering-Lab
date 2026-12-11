@@ -584,3 +584,50 @@ test('templates and shared master instances do not replace other artboards',asyn
  expect(next.masters).toEqual(original.masters);
  await page.locator('#artboards').selectOption('default');await expect(page.locator('#stage g[data-id]')).toHaveCount(original.objects.length);
 });
+
+test('saved editable assets persist and insert independent copies into other boards',async({page})=>{
+ await page.goto(process.env.DESIGN_LAB_URL || 'http://localhost:4173');
+ await expect(page.locator('#status')).toHaveText('Saved locally and backed up');
+ const read=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('lostune-design-core'))),layers=page.locator('#layers button');
+ await layers.first().click();await layers.nth(1).click({modifiers:['Shift']});
+ page.once('dialog',d=>d.accept('Pair'));await page.locator('#group').click();
+ const original=await read();
+ page.once('dialog',d=>d.accept('Reusable pair'));await page.locator('#captureAsset').click();
+ const saved=await read(),asset=saved.assets[0];expect(saved.objects).toEqual(original.objects);expect(asset.objects.length).toBe(2);expect(asset.groups.length).toBe(1);
+ await page.reload();await page.locator('#assets').selectOption(asset.id);
+ await expect(page.locator('#assetPreview')).toBeVisible();
+ page.once('dialog',d=>d.accept('New board'));await page.locator('#addArtboard').click();
+ const board=await page.locator('#artboards').inputValue();await page.locator('#assets').selectOption(asset.id);await page.locator('#insertAsset').click();
+ const next=await read(),copies=next.objects.filter(o=>o.artboardId===board);
+ expect(copies.length).toBe(2);expect(copies[0].groupId).toBe(copies[1].groupId);expect(copies[0].groupId).not.toBe(original.groups[0].id);
+ expect(next.objects.slice(0,original.objects.length)).toEqual(original.objects);
+ await page.locator('#undo').click();await expect(page.locator('#stage g[data-id]')).toHaveCount(0);
+ await page.locator('#redo').click();await expect(page.locator('#stage g[data-id]')).toHaveCount(2);
+ page.once('dialog',d=>d.accept());await page.locator('#deleteAsset').click();expect((await read()).assets).toEqual([]);await expect(page.locator('#stage g[data-id]')).toHaveCount(2);
+});
+test('template insertion adds editable artwork without replacing existing layers',async({page})=>{
+ await page.goto(process.env.DESIGN_LAB_URL || 'http://localhost:4173');
+ await expect(page.locator('#status')).toHaveText('Saved locally and backed up');
+ const read=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('lostune-design-core'))),original=await read();
+ await page.locator('#tabs button').filter({hasText:'Typography'}).click();
+ await page.locator('#templateAction').selectOption('append');await page.locator('#cards button').first().click();
+ const next=await read();expect(next.objects.slice(0,original.objects.length)).toEqual(original.objects);
+ expect(next.objects.length).toBe(original.objects.length+1);expect(next.objects.at(-1).type).toBe('text');
+ await page.locator('#undo').click();expect(await read()).toEqual(original);
+});
+test('locked layers block local transforms, deletion and template replacement but remain exportable',async({page})=>{
+ await page.goto(process.env.DESIGN_LAB_URL || 'http://localhost:4173');
+ await expect(page.locator('#status')).toHaveText('Saved locally and backed up');
+ const read=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('lostune-design-core'))),stage=page.locator('#stage'),original=await read();
+ const id=original.objects.at(-1).id;
+ await page.locator('#layerLock').click();const locked=await read();expect(locked.objects.at(-1).locked).toBe(true);
+ await expect(page.locator('#del')).toBeDisabled();await expect(stage.locator('[data-transform-handle]')).toHaveCount(0);
+ await expect(page.locator('#props')).toContainText('Selection locked');
+ await stage.focus();await page.keyboard.press('ArrowRight');await page.keyboard.press('Delete');expect(await read()).toEqual(locked);
+ const p=await stage.evaluate(s=>{const q=new DOMPoint(620,360).matrixTransform(s.getScreenCTM());return {x:q.x,y:q.y}});
+ await page.mouse.move(p.x,p.y);await page.mouse.down();await page.mouse.move(p.x+20,p.y+15,{steps:3});await page.mouse.up();expect(await read()).toEqual(locked);
+ await page.locator('#cards button').first().click();await expect(page.locator('#status')).toContainText('Unlock layers');expect(await read()).toEqual(locked);
+ const pending=page.waitForEvent('download');await page.locator('#svgExport').click();
+ const svg=require('node:fs').readFileSync(await (await pending).path(),'utf8');expect(svg).toContain(id);expect(svg).not.toContain('data-locked');
+ await page.reload();await expect(page.locator('#layerLock')).toHaveText('Unlock selection');await page.locator('#layerLock').click();expect(await read()).toEqual(original);
+});

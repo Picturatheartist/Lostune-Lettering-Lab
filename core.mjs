@@ -1,5 +1,5 @@
 export const TYPES=['rectangle','circle','star','text','button','pattern','icon','emblem'];
-const local=new Set(['id','name','x','y','masterId','overrides','groupId','artboardId']);
+const local=new Set(['id','name','x','y','masterId','overrides','groupId','artboardId','locked']);
 const record=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
 const safe=v=>record(v)&&!Object.keys(v).some(k=>['__proto__','constructor','prototype'].includes(k));
 const id=v=>typeof v==='string'&&v.length>0;
@@ -7,12 +7,12 @@ const color=v=>typeof v==='string'&&/^#[0-9a-f]{6}$/i.test(v);
 const optional=(o,keys,check)=>keys.every(k=>o[k]===undefined||check(o[k]));
 function objectValid(o){return safe(o)&&id(o.id)&&TYPES.includes(o.type)&&['x','y','w','h','rotation','scale','outline','depth','size','points','opacity'].every(k=>Number.isFinite(o[k]))&&o.w>0&&o.h>0&&o.w<=10000&&o.h<=10000&&o.scale>0&&o.scale<=100&&o.opacity>=0&&o.opacity<=1&&['fill','stroke'].every(k=>color(o[k]))
  &&optional(o,['name','text','font','component','state','surface','domain','silhouette','symbol','modifier','pattern','effect'],v=>typeof v==='string')
- &&optional(o,['visible','polygon'],v=>typeof v==='boolean')
+ &&optional(o,['visible','polygon','locked'],v=>typeof v==='boolean')
  &&optional(o,['outerColor','shadowColor','symbolColor'],color)
  &&optional(o,['spacing','tracking','glyphRotation','glyphScale','curve','skew','weight','outerOutline','radius','progress','tier','metalWidth','relief','symbolScale','symbolRotation','modifierScale','shine'],Number.isFinite)}
 const motionValid=m=>safe(m)&&optional(m,['name'],v=>typeof v==='string')&&optional(m,['duration'],v=>Number.isFinite(v)&&v>0)&&optional(m,['intensity','stagger'],v=>Number.isFinite(v)&&v>=0)&&optional(m,['loop'],v=>typeof v==='boolean');
-export function resolve(d,o){const m=d.masters?.find(m=>m.id===o.masterId);if(!m)return o;const overrides=Object.fromEntries(Object.entries(o.overrides||{}).filter(([k])=>!local.has(k)));return {...o,...m.properties,...overrides,id:o.id,name:o.name,x:o.x,y:o.y,masterId:o.masterId,overrides:o.overrides,groupId:o.groupId,artboardId:o.artboardId}}
-export function valid(d){if(!safe(d)||d.schemaVersion!=='0.1.0'||!Array.isArray(d.objects)||d.objects.length>2000||!validGroups(d)||!validArtboards(d)||(d.motion!==undefined&&!motionValid(d.motion)))return false;const masters=d.masters??[];if(!Array.isArray(masters)||!masters.every(m=>safe(m)&&id(m.id)&&objectValid(m.properties)&&!m.properties.masterId&&!m.properties.overrides&&m.properties.groupId===undefined&&m.properties.artboardId===undefined)||new Set(masters.map(m=>m.id)).size!==masters.length)return false;const ids=new Set(masters.map(m=>m.id));return d.objects.every(o=>objectValid(o)&&(!o.masterId||ids.has(o.masterId))&&(o.overrides===undefined||safe(o.overrides))&&objectValid(resolve(d,o)))&&new Set(d.objects.map(o=>o.id)).size===d.objects.length}
+export function resolve(d,o){const m=d.masters?.find(m=>m.id===o.masterId);if(!m)return o;const overrides=Object.fromEntries(Object.entries(o.overrides||{}).filter(([k])=>!local.has(k)));return {...o,...m.properties,...overrides,id:o.id,name:o.name,x:o.x,y:o.y,masterId:o.masterId,overrides:o.overrides,groupId:o.groupId,artboardId:o.artboardId,locked:o.locked}}
+export function valid(d){if(!safe(d)||d.schemaVersion!=='0.1.0'||!Array.isArray(d.objects)||d.objects.length>2000||!validGroups(d)||!validArtboards(d)||!validAssets(d)||(d.motion!==undefined&&!motionValid(d.motion)))return false;const masters=d.masters??[];if(!Array.isArray(masters)||!masters.every(m=>safe(m)&&id(m.id)&&objectValid(m.properties)&&!m.properties.masterId&&!m.properties.overrides&&m.properties.groupId===undefined&&m.properties.artboardId===undefined&&m.properties.locked===undefined)||new Set(masters.map(m=>m.id)).size!==masters.length)return false;const ids=new Set(masters.map(m=>m.id));return d.objects.every(o=>objectValid(o)&&(!o.masterId||ids.has(o.masterId))&&(o.overrides===undefined||safe(o.overrides))&&objectValid(resolve(d,o)))&&new Set(d.objects.map(o=>o.id)).size===d.objects.length}
 export function pack(d,name){if(!valid(d))throw Error('Invalid document');return {format:'lostune-project',version:1,name,document:d}}
 export function unpack(d){if(d?.format!==undefined&&(d.format!=='lostune-project'||d.version!==1))throw Error('Invalid or unsupported document');const v=d?.format==='lostune-project'?d.document:d;if(!valid(v))throw Error('Invalid or unsupported document');return v}
 
@@ -227,4 +227,59 @@ export function replaceBoardObjects(d,board,objects){
 export function reorderBoardSelection(d,board,ids,direction){
  const reordered=reorderSelection(boardObjects(d,board),ids,direction);let i=0;
  return d.objects.map(o=>boardOf(o)===board?reordered[i++]:o);
+}
+
+
+// Saved assets are editable, detached snapshots, not live master references.
+export function validAssets(d){
+ if(d.assets===undefined)return true;
+ const a=d.assets;
+ if(!Array.isArray(a)||a.length>100||new Set(a.map(x=>x?.id)).size!==a.length)return false;
+ let total=0;
+ for(const asset of a){
+  if(!safe(asset)||!id(asset.id)||typeof asset.name!=='string'||!asset.name.trim()||!Array.isArray(asset.objects)||!asset.objects.length||asset.objects.length>200||!Array.isArray(asset.groups))return false;
+  total+=asset.objects.length;if(total>2000)return false;
+  if(!asset.objects.every(o=>objectValid(o)&&o.masterId===undefined&&o.overrides===undefined&&o.artboardId===undefined&&o.locked===undefined))return false;
+  if(new Set(asset.objects.map(o=>o.id)).size!==asset.objects.length||!validGroups({objects:asset.objects,groups:asset.groups}))return false;
+ }
+ return true;
+}
+export function captureAsset(d,ids,newId,name){
+ const chosen=new Set(ids),source=d.objects.filter(o=>chosen.has(o.id));
+ if(!source.length||source.length>200||!id(newId)||typeof name!=='string'||!name.trim()||new Set(source.map(boardOf)).size!==1)return null;
+ const complete=(d.groups||[]).filter(g=>{const members=groupMembers(d,g.id);return members.length&&members.every(o=>chosen.has(o.id))});
+ const groups=new Set(complete.map(g=>g.id));
+ const groupCopies=complete.map(g=>{const copy={...g};if(!groups.has(copy.parentId))delete copy.parentId;return copy});
+ const objects=source.map(raw=>{
+  const o=JSON.parse(JSON.stringify(resolve(d,raw)));
+  delete o.masterId;delete o.overrides;delete o.artboardId;delete o.locked;
+  if(!groups.has(o.groupId))delete o.groupId;
+  return o;
+ });
+ const asset={id:newId,name:name.trim(),objects,groups:groupCopies};
+ const next={...d,assets:[...(d.assets||[]),asset]};
+ return validAssets(next)?next:null;
+}
+export function instantiateAsset(d,assetId,board,newId,anchor={x:480,y:270}){
+ const asset=d.assets?.find(a=>a.id===assetId);
+ if(!asset||!artboardsOf(d).some(b=>b.id===board)||!Number.isFinite(anchor.x)||!Number.isFinite(anchor.y)||d.objects.length+asset.objects.length>2000)return null;
+ const map=new Map(asset.groups.map(g=>[g.id,newId()]));
+ const groups=asset.groups.map(g=>{const copy={...g,id:map.get(g.id)};if(g.parentId!==undefined)copy.parentId=map.get(g.parentId);return copy});
+ const cx=asset.objects.reduce((s,o)=>s+o.x,0)/asset.objects.length,cy=asset.objects.reduce((s,o)=>s+o.y,0)/asset.objects.length;
+ const copies=asset.objects.map(raw=>{
+  const o={...JSON.parse(JSON.stringify(raw)),id:newId(),x:raw.x+anchor.x-cx,y:raw.y+anchor.y-cy};
+  if(raw.groupId!==undefined)o.groupId=map.get(raw.groupId);
+  if(board!==DEFAULT_BOARD)o.artboardId=board;
+  return o;
+ });
+ const next={...d,objects:[...d.objects,...copies],...(groups.length?{groups:[...(d.groups||[]),...groups]}:{})};
+ return valid(next)?{document:next,ids:copies.map(o=>o.id)}:null;
+}
+export function appendBoardObjects(d,board,objects){
+ if(!artboardsOf(d).some(b=>b.id===board)||!objects.length||d.objects.length+objects.length>2000)return null;
+ const placed=objects.map(raw=>{const o={...raw};delete o.artboardId;if(board!==DEFAULT_BOARD)o.artboardId=board;return o});
+ const next={...d,objects:[...d.objects,...placed]};return valid(next)?next:null;
+}
+export function selectionLocked(d,ids){
+ const chosen=new Set(ids);return d.objects.some(o=>chosen.has(o.id)&&o.locked===true);
 }

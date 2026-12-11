@@ -1,4 +1,4 @@
-import {valid,resolve,pack,unpack,ARTBOARD,zoomView,reorderSelection,alignAnchors,transformSelection,unionBounds,alignBounds,snapDelta,groupMembers,topGroup,selectionUnits,groupingPlan,createGroup,removeGroup,pruneGroups,duplicateGrouped,normalizeWorkspace,workspaceLayout,resizeWorkspace,PANEL_LIMITS,DEFAULT_BOARD,artboardsOf,boardOf,boardObjects,boardMotion,setBoardMotion,addArtboard,deleteArtboard,duplicateArtboard,replaceBoardObjects,reorderBoardSelection} from './core.mjs';
+import {valid,resolve,pack,unpack,ARTBOARD,zoomView,reorderSelection,alignAnchors,transformSelection,unionBounds,alignBounds,snapDelta,groupMembers,topGroup,selectionUnits,groupingPlan,createGroup,removeGroup,pruneGroups,duplicateGrouped,normalizeWorkspace,workspaceLayout,resizeWorkspace,PANEL_LIMITS,DEFAULT_BOARD,artboardsOf,boardOf,boardObjects,boardMotion,setBoardMotion,addArtboard,deleteArtboard,duplicateArtboard,replaceBoardObjects,reorderBoardSelection,captureAsset,instantiateAsset,appendBoardObjects,selectionLocked} from './core.mjs';
 
 const $=id=>document.getElementById(id),NS='http://www.w3.org/2000/svg',modules=['Color','Typography','Geometry','Pattern','Effects','Icon','Emblem','Composition','Motion','Interface'];let mode='Composition',selected='',past=[],future=[],t=1,drag=null,motion='Impact Pop';const selection=new Set(),geometryBounds=new Map();let focusedGroup='',activeBoard=DEFAULT_BOARD;
 const make=(type,x=480,y=270)=>({id:crypto.randomUUID(),type,name:type,x,y,w:220,h:100,rotation:0,scale:1,fill:'#5D4ACF',stroke:'#FFD84A',outline:4,depth:6,text:'LOSTUNE',size:64,visible:true,points:5,opacity:1});
@@ -17,7 +17,7 @@ function obj(){return currentObjects().find(o=>o.id===selected)}
 function renderArtboards(){
  reconcileBoard();const picker=$('artboards');picker.replaceChildren();
  for(const b of artboardsOf(doc))picker.add(new Option(b.name,b.id));
- picker.value=activeBoard;$('deleteArtboard').disabled=artboardsOf(doc).length<=1;
+ picker.value=activeBoard;$('deleteArtboard').disabled=artboardsOf(doc).length<=1||currentObjects().some(o=>o.locked);
  $('addArtboard').disabled=$('duplicateArtboard').disabled=artboardsOf(doc).length>=100;
 }
 function enterBoard(id){
@@ -41,12 +41,45 @@ function renameBoardUI(){
 }
 function deleteBoardUI(){
  const boards=artboardsOf(doc),b=boards.find(b=>b.id===activeBoard);
- if(boards.length<=1||!confirm('Delete artboard "'+b.name+'"? You can undo this change.'))return;
+ if(boards.length<=1||currentObjects().some(o=>o.locked)||!confirm('Delete artboard "'+b.name+'"? You can undo this change.'))return;
  const next=deleteArtboard(doc,activeBoard);if(next)commitBoard(next,artboardsOf(next)[0].id)
 }
 function selectOnly(id){focusedGroup='';selection.clear();selected=id||'';if(selected)selection.add(selected)}
 function selectMany(ids,primary=ids.at(-1)){focusedGroup='';selection.clear();for(const id of ids)selection.add(id);selected=selection.has(primary)?primary:(ids.at(-1)||'')}
 function selectedObjects(){return currentObjects().filter(o=>selection.has(o.id))}
+function hasLockedSelection(){return selectionLocked(doc,selection)}
+function toggleLayerLock(){
+ const chosen=selectedObjects();if(!chosen.length)return;
+ const lock=chosen.some(o=>o.locked!==true);snapshot();
+ for(const o of chosen){if(lock)o.locked=true;else delete o.locked}
+ persist();refresh();
+}
+function renderAssets(){
+ const picker=$('assets'),previous=picker.value;picker.replaceChildren(new Option('Saved assets',''));
+ for(const a of doc.assets||[])picker.add(new Option(a.name+' · '+a.objects.length,a.id));
+ if([...picker.options].some(o=>o.value===previous))picker.value=previous;
+ $('captureAsset').disabled=!selectedObjects().length||selectedObjects().length>200||(doc.assets||[]).length>=100;
+ const chosen=doc.assets?.find(a=>a.id===picker.value);
+ $('insertAsset').disabled=!chosen;$('deleteAsset').disabled=!chosen;
+ const preview=$('assetPreview');preview.replaceChildren();
+ if(!chosen){preview.hidden=true;return}
+ preview.hidden=false;renderScope='asset-preview';clipCounter=0;
+ for(const o of chosen.objects){if(!o.visible)continue;const g=el('g',{transform:'translate('+o.x+' '+o.y+') rotate('+o.rotation+') scale('+o.scale+')',opacity:o.opacity});artwork(g,o);preview.append(g)}
+ const b=preview.getBBox();preview.setAttribute('viewBox',[b.x-12,b.y-12,Math.max(24,b.width+24),Math.max(24,b.height+24)].join(' '));
+}
+function captureAssetUI(){
+ const name=prompt('Asset name',selectedObjects().length===1?obj()?.name||'Asset':'Asset');if(!name?.trim())return;
+ const id=crypto.randomUUID(),next=captureAsset(doc,selection,id,name);if(!next){$('status').textContent='Asset limit reached or invalid selection';return}
+ snapshot();doc=next;persist();refresh();$('assets').value=id;renderAssets()
+}
+function insertAssetUI(){
+ const next=instantiateAsset(doc,$('assets').value,activeBoard,()=>crypto.randomUUID());if(!next)return;
+ snapshot();doc=next.document;run++;t=1;$('time').value=100;selectMany(next.ids);persist();refresh()
+}
+function deleteAssetUI(){
+ const asset=doc.assets?.find(a=>a.id===$('assets').value);if(!asset||!confirm('Delete asset "'+asset.name+'"? Placed copies will remain.'))return;
+ snapshot();doc.assets=doc.assets.filter(a=>a.id!==asset.id);persist();refresh()
+}
 function toggleSelection(id){focusedGroup='';if(selection.has(id)){selection.delete(id);if(selected===id)selected=[...selection].at(-1)||''}else{selection.add(id);selected=id}}
 function reconcileSelection(){const ids=new Set(currentObjects().map(o=>o.id));for(const id of selection)if(!ids.has(id))selection.delete(id);if(!selection.has(selected))selected=[...selection].at(-1)||''}
 function pickLayer(id,event){if(event.shiftKey||event.ctrlKey||event.metaKey)toggleSelection(id);else selectOnly(id);refresh()}
@@ -62,17 +95,17 @@ function exactGroup(){
  const units=selectionUnits(doc,selection);return units.length===1&&units[0].kind==='group'?units[0].id:'';
 }
 function groupSelection(){
- const plan=groupingPlan(doc,selection);if(!plan)return;
+ const plan=groupingPlan(doc,selection);if(!plan||hasLockedSelection())return;
  const name=prompt('Group name','Group');if(!name?.trim())return;
  const id=crypto.randomUUID(),next=createGroup(doc,selection,id,name);
  if(!next||!valid(next))return;snapshot();doc=next;focusedGroup=id;persist();refresh();
 }
 function ungroupSelection(){
- const id=exactGroup();if(!id)return;
+ const id=exactGroup();if(!id||hasLockedSelection())return;
  const next=removeGroup(doc,id);if(!next)return;snapshot();doc=next;focusedGroup='';persist();refresh();
 }
 function renameGroup(){
- const id=exactGroup(),group=doc.groups?.find(g=>g.id===id);if(!group)return;
+ const id=exactGroup(),group=doc.groups?.find(g=>g.id===id);if(!group||hasLockedSelection())return;
  const name=prompt('Group name',group.name);if(!name?.trim()||name.trim()===group.name)return;
  snapshot();group.name=name.trim();persist();refresh();
 }
@@ -87,15 +120,15 @@ function renderGroupTree(){
   }
  }
  branch(undefined,0);
- $('group').disabled=!groupingPlan(doc,selection);$('ungroup').disabled=!chosen;$('renameGroup').disabled=!chosen;
+ $('group').disabled=hasLockedSelection()||!groupingPlan(doc,selection);$('ungroup').disabled=hasLockedSelection()||!chosen;$('renameGroup').disabled=hasLockedSelection()||!chosen;
  tree.hidden=!groups.length;
 }
-function applyAlignment(axis,operation){
+function applyAlignment(axis,operation){if(hasLockedSelection())return;
  const patches=alignAnchors(selectedObjects(),axis,operation);
  const changes=patches.filter(p=>doc.objects.find(o=>o.id===p.id)?.[axis]!==p[axis]);
  if(!changes.length)return;snapshot();for(const patch of changes)doc.objects.find(o=>o.id===patch.id)[axis]=patch[axis];persist();refresh();
 }
-function applyBoundsAlignment(axis,edge){
+function applyBoundsAlignment(axis,edge){if(hasLockedSelection())return;
  const items=selectedObjects().filter(o=>geometryBounds.has(o.id)).map(o=>({...o,bounds:geometryBounds.get(o.id)}));
  const patches=alignBounds(items,axis,edge);
  if(!patches.some(p=>doc.objects.find(o=>o.id===p.id)[axis]!==p[axis]))return;
@@ -302,7 +335,7 @@ function drawEditorOverlay(){
    overlay.append(lines);
   }
  }
- if(b&&selectedObjects().every(o=>resolved(o).visible)){
+ if(b&&!hasLockedSelection()&&selectedObjects().every(o=>resolved(o).visible)){
   const pad=5*unit,l=b.left-pad,r=b.right+pad,top=b.top-pad,bottom=b.bottom+pad;
   overlay.append(el('rect',{x:l,y:top,width:r-l,height:bottom-top,fill:'none',stroke:'#39BCEB','stroke-width':unit}));
   const handle=(x,y,kind,corner)=>{
@@ -332,12 +365,13 @@ function render(){
  drawEditorOverlay();
 }
 function renderLayers(){
- let l=$('layers');l.replaceChildren();const query=$('layerSearch').value.trim().toLocaleLowerCase();const rows=[...currentObjects()].reverse().filter(o=>{const g=doc.groups?.find(g=>g.id===o.groupId);return !query||[o.name,resolved(o).type,g?.name].some(v=>String(v||'').toLocaleLowerCase().includes(query))});rows.forEach(o=>{let b=document.createElement('button');b.textContent=(resolved(o).visible?'● ':'○ ')+o.name;const group=doc.groups?.find(g=>g.id===o.groupId);if(group){b.title='Group: '+group.name;b.dataset.memberOf=group.id;const tag=document.createElement('small');tag.className='layerGroup';tag.textContent=group.name;b.append(tag)}b.className=selection.has(o.id)?'active':'';b.dataset.layerId=o.id;b.setAttribute('aria-pressed',String(selection.has(o.id)));b.onclick=e=>pickLayer(o.id,e);l.append(b)});
+ let l=$('layers');l.replaceChildren();const query=$('layerSearch').value.trim().toLocaleLowerCase();const rows=[...currentObjects()].reverse().filter(o=>{const g=doc.groups?.find(g=>g.id===o.groupId);return !query||[o.name,resolved(o).type,g?.name].some(v=>String(v||'').toLocaleLowerCase().includes(query))});rows.forEach(o=>{let b=document.createElement('button');b.textContent=(resolved(o).visible?'● ':'○ ')+o.name;const group=doc.groups?.find(g=>g.id===o.groupId);if(group){b.title='Group: '+group.name;b.dataset.memberOf=group.id;const tag=document.createElement('small');tag.className='layerGroup';tag.textContent=group.name;b.append(tag)}b.className=selection.has(o.id)?'active':'';b.dataset.layerId=o.id;if(o.locked){b.dataset.locked='true';const lock=document.createElement('small');lock.className='layerLock';lock.textContent='LOCKED';b.append(lock)}b.setAttribute('aria-pressed',String(selection.has(o.id)));b.onclick=e=>pickLayer(o.id,e);l.append(b)});
  const chosen=selectedObjects(),visible=chosen.some(o=>resolved(o).visible);
  $('layerCount').textContent=rows.length+' / '+currentObjects().length+' layers';
  $('layerVisibility').textContent=visible?'Hide selection':'Show selection';
  $('layerVisibility').disabled=!chosen.length;
- $('layerRename').disabled=chosen.length!==1;
+ $('layerRename').disabled=chosen.length!==1||hasLockedSelection();
+ $('layerLock').disabled=!chosen.length;$('layerLock').textContent=chosen.length&&chosen.every(o=>o.locked)?'Unlock selection':'Lock selection';
  $('clearLayerSearch').disabled=!query;
 }
 function toggleLayerVisibility(){
@@ -347,21 +381,22 @@ function toggleLayerVisibility(){
  persist();refresh();
 }
 function renameLayer(){
- const raw=selection.size===1?obj():null;if(!raw)return;
+ const raw=selection.size===1?obj():null;if(!raw||raw.locked)return;
  const name=prompt('Layer name',raw.name||'Layer');if(!name?.trim()||name.trim()===raw.name)return;
  snapshot();raw.name=name.trim();persist();refresh();
 }
 $('layerSearch').oninput=renderLayers;
 $('clearLayerSearch').onclick=()=>{$('layerSearch').value='';renderLayers();$('layerSearch').focus()};
-$('layerVisibility').onclick=toggleLayerVisibility;$('layerRename').onclick=renameLayer;
-function refresh(){renderArtboards();reconcileSelection();renderGroupTree();const chosen=selectedObjects(),multiple=chosen.length>1;$('selectionInfo').textContent=multiple?chosen.length+' objects selected':obj()?obj().name+(obj().masterId?' · Linked instance':' · '+resolved(obj()).type):'No selection';if(typeof masterOptions==='function')masterOptions();if(typeof syncMotion==='function')syncMotion();renderLayers();let p=$('props');p.replaceChildren();for(const id of ['master','detach','resetOverrides'])$(id).disabled=multiple;editMaster.disabled=multiple;if(multiple){multiInspector(p,chosen);render();return}let raw=obj(),o=raw?{...resolved(raw)}:null;if(o){if(o.type==='emblem')for(let [k,v] of Object.entries(emblemDefaults))if(o[k]===undefined)o[k]=v;for(let [k,v] of Object.entries(typographyDefaults))if(o[k]===undefined)o[k]=v;if(o.type==='button')for(let [k,v] of Object.entries(uiDefaults))if(o[k]===undefined)o[k]=v;let keys=o.type==='button'&&mode==='Interface'?['component','state','surface','radius','progress','text','size','fill','stroke','outline','depth','w','h','rotation']:o.type==='emblem'?['name','domain','silhouette','symbol','tier','fill','symbolColor','metalWidth','relief','symbolScale','symbolRotation','modifier','modifierScale','shine','w','h','rotation','scale']:mode==='Pattern'?['fill','stroke','spacing','w','h','rotation']:mode==='Color'?['fill','stroke','opacity']:mode==='Effects'?['fill','outline','stroke','outerOutline','outerColor','depth','shadowColor']:mode==='Typography'?['text','font','weight','size','tracking','glyphRotation','glyphScale','curve','skew','fill','outline','stroke','outerOutline','outerColor','depth','shadowColor','rotation']:['name','type','x','y','w','h','rotation','scale','fill','stroke','outline','depth','text','size','points','opacity','visible'];for(let k of [...new Set([...keys,'name','x','y','w','h','rotation','scale','opacity','visible'])]){if(k==='spacing'&&o.spacing===undefined)o.spacing=32;if(k==='text'&&o.type==='button'&&o.component==='Tabs'){
+$('layerVisibility').onclick=toggleLayerVisibility;$('layerRename').onclick=renameLayer;$('layerLock').onclick=toggleLayerLock;
+$('assets').onchange=renderAssets;$('captureAsset').onclick=captureAssetUI;$('insertAsset').onclick=insertAssetUI;$('deleteAsset').onclick=deleteAssetUI;
+function refresh(){renderArtboards();reconcileSelection();renderGroupTree();const chosen=selectedObjects(),multiple=chosen.length>1;$('selectionInfo').textContent=multiple?chosen.length+' objects selected':obj()?obj().name+(obj().masterId?' · Linked instance':' · '+resolved(obj()).type):'No selection';if(typeof masterOptions==='function')masterOptions();if(typeof syncMotion==='function')syncMotion();renderLayers();renderAssets();let p=$('props');p.replaceChildren();const locked=hasLockedSelection();for(const id of ['master','detach','resetOverrides'])$(id).disabled=multiple||locked;editMaster.disabled=multiple||locked;for(const id of ['del','up','down'])$(id).disabled=locked;if(locked){const note=document.createElement('p');note.className='lockedNotice';note.textContent='Selection locked. Unlock it in Layers to edit or transform.';p.append(note);render();return}if(multiple){multiInspector(p,chosen);render();return}let raw=obj(),o=raw?{...resolved(raw)}:null;if(o){if(o.type==='emblem')for(let [k,v] of Object.entries(emblemDefaults))if(o[k]===undefined)o[k]=v;for(let [k,v] of Object.entries(typographyDefaults))if(o[k]===undefined)o[k]=v;if(o.type==='button')for(let [k,v] of Object.entries(uiDefaults))if(o[k]===undefined)o[k]=v;let keys=o.type==='button'&&mode==='Interface'?['component','state','surface','radius','progress','text','size','fill','stroke','outline','depth','w','h','rotation']:o.type==='emblem'?['name','domain','silhouette','symbol','tier','fill','symbolColor','metalWidth','relief','symbolScale','symbolRotation','modifier','modifierScale','shine','w','h','rotation','scale']:mode==='Pattern'?['fill','stroke','spacing','w','h','rotation']:mode==='Color'?['fill','stroke','opacity']:mode==='Effects'?['fill','outline','stroke','outerOutline','outerColor','depth','shadowColor']:mode==='Typography'?['text','font','weight','size','tracking','glyphRotation','glyphScale','curve','skew','fill','outline','stroke','outerOutline','outerColor','depth','shadowColor','rotation']:['name','type','x','y','w','h','rotation','scale','fill','stroke','outline','depth','text','size','points','opacity','visible'];for(let k of [...new Set([...keys,'name','x','y','w','h','rotation','scale','opacity','visible'])]){if(k==='spacing'&&o.spacing===undefined)o.spacing=32;if(k==='text'&&o.type==='button'&&o.component==='Tabs'){
  const names=String(o.text||'').split('|').slice(0,3);while(names.length<3)names.push('');
  for(let index=0;index<3;index++){const label=document.createElement('label');label.textContent='Tab '+(index+1);const input=document.createElement('input');input.type='text';input.value=names[index];input.onchange=()=>{snapshot();const current=String(resolved(raw).text||'').split('|').slice(0,3);while(current.length<3)current.push('');current[index]=input.value.replaceAll('|',' ');const value=current.join('|');if(raw.masterId)raw.overrides={...raw.overrides,text:value};else raw.text=value;persist();refresh()};label.append(input);p.append(label)}continue
  }let label=document.createElement('label');label.textContent=k;let opts=({component:ui,state:['Default','Focused','Pressed','Selected','Disabled','Locked'],surface:['Solid','Translucent','Outline Only','Surface Free'],font:['Rammetto One','Chango','Fredoka','Nunito','M PLUS Rounded 1c','Patrick Hand','Caveat'],type:['rectangle','circle','star','text','button','pattern','icon','emblem'],domain:domains,silhouette:['Star','Octagon','Circle','Triangle','Radial','Hexagon','Diamond','Square','Free'],symbol:symbols,modifier:['None','Increase','Reduction','Recovery','Duplication','Reflect','Protection']})[k];let input=document.createElement(opts?'select':'input');if(opts){for(let v of opts)input.add(new Option(v,v));input.value=o[k]}else{input.type=typeof o[k]==='boolean'?'checkbox':typeof o[k]==='number'?'number':['fill','stroke','symbolColor','outerColor','shadowColor'].includes(k)?'color':'text';input.value=o[k];input.checked=!!o[k];input.step='any'}input.onchange=()=>{snapshot();let v=input.type==='checkbox'?input.checked:input.type==='number'?Number(input.value):input.value;if(typeof v==='number'&&!Number.isFinite(v))return;o[k]=v;if(['w','h','size','scale'].includes(k))o[k]=Math.max(.01,Math.min(k==='scale'?100:10000,v));if(k==='opacity')o[k]=Math.max(0,Math.min(1,v));let bounds={radius:[0,200],progress:[0,100],weight:[100,900],tracking:[-20,100],glyphRotation:[-45,45],glyphScale:[0,50],curve:[-200,200],skew:[-60,60],outerOutline:[0,30],tier:[1,3],metalWidth:[3,8],relief:[0,6],symbolScale:[45,80],symbolRotation:[-45,45],modifierScale:[15,35],shine:[0,50]};if(bounds[k])o[k]=Math.max(bounds[k][0],Math.min(bounds[k][1],v));if(raw.masterId&&!['id','name','x','y','masterId','overrides','groupId','artboardId'].includes(k)){raw.overrides={...raw.overrides,[k]:o[k]};}else raw[k]=o[k];persist();refresh()};label.append(input);p.append(label)}}colorTools();render()}
 for(let m of modules){let b=document.createElement('button');b.textContent=m;b.onclick=()=>{mode=m;document.querySelectorAll('#tabs button').forEach(x=>x.className=x===b?'active':'');refresh();library()};$('tabs').append(b)}
 $('add').onclick=()=>{snapshot();let o=make(({Typography:'text',Pattern:'pattern',Icon:'icon',Emblem:'emblem',Interface:'button'})[mode]||'rectangle');doc.objects.push(placeOnBoard(o));selectOnly(o.id);persist();refresh()};
-$('del').onclick=()=>{if(!selectedObjects().length)return;snapshot();doc.objects=doc.objects.filter(o=>!selection.has(o.id));doc=pruneGroups(doc);selectOnly(currentObjects().at(-1)?.id);persist();refresh()};
-function reorder(d){const next=reorderBoardSelection(doc,activeBoard,selection,d);if(next.every((o,i)=>o===doc.objects[i]))return;snapshot();doc.objects=next;persist();refresh()}$('up').onclick=()=>reorder(1);$('down').onclick=()=>reorder(-1);
+$('del').onclick=()=>{if(!selectedObjects().length||hasLockedSelection())return;snapshot();doc.objects=doc.objects.filter(o=>!selection.has(o.id));doc=pruneGroups(doc);selectOnly(currentObjects().at(-1)?.id);persist();refresh()};
+function reorder(d){if(hasLockedSelection())return;const next=reorderBoardSelection(doc,activeBoard,selection,d);if(next.every((o,i)=>o===doc.objects[i]))return;snapshot();doc.objects=next;persist();refresh()}$('up').onclick=()=>reorder(1);$('down').onclick=()=>reorder(-1);
 function history(a,b){if(!a.length)return;b.push(JSON.stringify(doc));doc=JSON.parse(a.pop());run++;t=1;$('time').value=100;reconcileBoard();reconcileSelection();if(!obj())selectOnly(currentObjects().at(-1)?.id);persist();refresh()}$('undo').onclick=()=>history(past,future);$('redo').onclick=()=>history(future,past);
 // Viewport state remains independent of artwork, history and persistence.
 const stage=$('stage');
@@ -405,7 +440,7 @@ stage.onpointerdown=e=>{
   stage.setPointerCapture(e.pointerId);updateCursor();return;
  }
  const handle=e.target.closest('[data-transform-handle]');
- if(handle&&t===1){
+ if(handle&&t===1&&!hasLockedSelection()){
   const b=selectionBounds();if(!b)return;
   const p=point(e),pivot={x:b.cx,y:b.cy},items=selectedObjects().map(transformState),kind=handle.dataset.transformHandle;
   drag={pointer:e.pointerId,items,x:p.x,y:p.y,pivot,kind};
@@ -417,6 +452,7 @@ stage.onpointerdown=e=>{
  const groupId=topGroup(doc,doc.objects.find(o=>o.id===id));
  if(additive){if(groupId)chooseGroup(groupId,true);else toggleSelection(id);refresh();return}
  if(!selection.has(id)){if(groupId)chooseGroup(groupId);else selectOnly(id)}else selected=id;
+ if(hasLockedSelection()){refresh();return}
  const p=point(e),items=selectedObjects().map(transformState);
  if(!items.length)return;
  drag={pointer:e.pointerId,items,x:p.x,y:p.y,kind:'move',anchor:{x:obj().x,y:obj().y}};
@@ -489,7 +525,7 @@ window.addEventListener('keydown',e=>{
  if(key==='-'){e.preventDefault();zoomAt(.8);return}
  if(key==='delete'||key==='backspace'){e.preventDefault();$('del').click();return}
  const delta={arrowleft:[-1,0],arrowright:[1,0],arrowup:[0,-1],arrowdown:[0,1]}[key];
- if(delta&&obj()){e.preventDefault();snapshot();const amount=e.shiftKey?10:1;for(const o of selectedObjects()){o.x+=delta[0]*amount;o.y+=delta[1]*amount}persist();refresh()}
+ if(delta&&obj()){e.preventDefault();if(hasLockedSelection())return;snapshot();const amount=e.shiftKey?10:1;for(const o of selectedObjects()){o.x+=delta[0]*amount;o.y+=delta[1]*amount}persist();refresh()}
 });
 window.addEventListener('keyup',e=>{if(e.code==='Space'){spaceHeld=false;updateCursor()}});
 window.addEventListener('blur',()=>{spaceHeld=false;if(drag||pan)finishDrag({pointerId:(drag||pan).pointer},true);updateCursor()});
@@ -528,7 +564,7 @@ const R=(x,y,w,h,fill=C[0],type='rectangle',more={})=>({...make(type,x,y),w,h,fi
 const T=(text,x,y,size=42,fill=C[6])=>R(x,y,200,70,fill,'text',{text,size,outline:0});
 const B=(text,x,y,w=250)=>R(x,y,w,60,C[0],'button',{text,size:26,outline:3,depth:5});
 const S=(x,y,w=120,fill=C[1])=>R(x,y,w,w,fill,'star',{outline:3,stroke:C[0],depth:4});
-const base=()=>[R(480,270,960,540,C[5])];
+const base=()=>[R(480,270,960,540,C[5], 'rectangle',{name:'Template backdrop'})];
 const layouts=['Diagonal Split','Curved Flow','Graphic Collage','Modular Overlay','Editorial Grid','Radial Focus','Environmental Integration','Directional Stream','Tabbed Workspace','Annotated Focus','Editorial Showcase'];
 function composition(i){let a=base();switch(i){
 case 0:a.push(R(130,270,480,850,C[0],'rectangle',{rotation:24}),R(365,270,20,850,C[1],'rectangle',{rotation:24}),S(180,280,210),T('LOSTUNE',650,110,65),B('PLAY',650,260),B('OPTIONS',650,350));break;
@@ -561,7 +597,7 @@ if(m==='Effects')return [...base(),S(480,270,300,C[2]),T(n,480,60,45)].map(o=>o.
 if(m==='Icon')return [...base(),R(480,270,260,260,C[1],'icon',{symbol:n,outline:4}),T(n,480,65,42)];
 if(m==='Emblem')return [...base(),R(480,270,340,340,['#FF7848','#3478ED','#F04462','#EF59A5','#39BCEB','#A05BE8','#24CBB0','#5D4ACF','#FFD84A','#EF59A5','#5D4ACF','#FFD84A','#5D4ACF'][i],'emblem',{...emblemDefaults,domain:n,silhouette:['Star','Octagon','Circle','Circle','Triangle','Radial','Hexagon','Diamond','Square','Free','Free','Radial','Circle'][i],symbol:['Fist','Palm','Heart','Flower','Speed Arrow','Thorns','Clock','Musical Note','Coin','Smile','Keyboard','Sparkle','Musical Note'][i],outline:0,depth:0}),T(n,480,55,42)];
 return composition(2)}
-function library(){let cards=$('cards');cards.replaceChildren();$('libTitle').textContent=mode+' Library';libs[mode].forEach((n,i)=>{renderScope='preview-'+i;clipCounter=0;let b=document.createElement('button');b.style.cssText='text-align:left;padding:6px;min-width:0';let preview=el('svg',{viewBox:'0 0 960 540',width:'100%',height:'80'});for(let o of template(mode,i)){if(!o.visible)continue;let g=el('g',{transform:'translate('+o.x+' '+o.y+') rotate('+o.rotation+') scale('+o.scale+')',opacity:o.opacity});artwork(g,o);preview.append(g)}b.append(preview,document.createTextNode(n));b.onclick=()=>{if(mode!=='Motion'&&currentObjects().length&&!confirm('Replace the current composition? You can undo this change.'))return;snapshot();if(mode==='Motion'){setBoardMotion(doc,activeBoard,{...readMotion(),name:n});if(!currentObjects().length)doc=replaceBoardObjects(doc,activeBoard,template(mode,i));$('play').click()}else{run++;doc=replaceBoardObjects(doc,activeBoard,template(mode,i));const objects=currentObjects();selectOnly((mode==='Color'?objects[1]:mode==='Emblem'?objects[1]:objects.at(-1))?.id);t=1;$('time').value=100}persist();refresh()};cards.append(b)})}
+function library(){let cards=$('cards');cards.replaceChildren();$('libTitle').textContent=mode+' Library';libs[mode].forEach((n,i)=>{renderScope='preview-'+i;clipCounter=0;let b=document.createElement('button');b.style.cssText='text-align:left;padding:6px;min-width:0';let preview=el('svg',{viewBox:'0 0 960 540',width:'100%',height:'80'});for(let o of template(mode,i)){if(!o.visible)continue;let g=el('g',{transform:'translate('+o.x+' '+o.y+') rotate('+o.rotation+') scale('+o.scale+')',opacity:o.opacity});artwork(g,o);preview.append(g)}b.append(preview,document.createTextNode(n));b.onclick=()=>{const append=mode!=='Motion'&&$('templateAction').value==='append';if(mode!=='Motion'&&!append&&currentObjects().some(o=>o.locked)){ $('status').textContent='Unlock layers or use Insert artwork';return }if(mode!=='Motion'&&!append&&currentObjects().length&&!confirm('Replace the current composition? You can undo this change.'))return;if(append){const elements=template(mode,i).filter(o=>o.name!=='Template backdrop');const next=appendBoardObjects(doc,activeBoard,elements);if(!next)return;snapshot();doc=next;run++;t=1;$('time').value=100;selectMany(elements.map(o=>o.id));persist();refresh();return}snapshot();if(mode==='Motion'){setBoardMotion(doc,activeBoard,{...readMotion(),name:n});if(!currentObjects().length)doc=replaceBoardObjects(doc,activeBoard,template(mode,i));$('play').click()}else{run++;doc=replaceBoardObjects(doc,activeBoard,template(mode,i));const objects=currentObjects();selectOnly((mode==='Color'?objects[1]:mode==='Emblem'?objects[1]:objects.at(-1))?.id);t=1;$('time').value=100}persist();refresh()};cards.append(b)})}
 
 let projectList=[],activeProject=null,db=null;const deletedProjects=new Set();
 function projectOptions(){let s=$('projects');s.replaceChildren();for(let p of projectList)s.add(new Option(p.name,p.id));s.value=activeProject||''}
@@ -587,11 +623,11 @@ $('savePackage').onclick=()=>{let name=projectList.find(p=>p.id===activeProject)
 $('artboards').onchange=()=>enterBoard($('artboards').value);$('addArtboard').onclick=createBoardUI;$('duplicateArtboard').onclick=duplicateBoardUI;$('renameArtboard').onclick=renameBoardUI;$('deleteArtboard').onclick=deleteBoardUI;
 $('group').onclick=groupSelection;$('ungroup').onclick=ungroupSelection;$('renameGroup').onclick=renameGroup;
 function masterOptions(){let s=$('masters'),prev=s.value;s.replaceChildren(new Option('Component library',''));for(let m of doc.masters||[])s.add(new Option(m.name,m.id));if([...s.options].some(o=>o.value===prev))s.value=prev}
-$('master').onclick=()=>{let o=obj();if(!o||selection.size!==1)return;let name=prompt('Master name',o.name);if(!name?.trim())return;snapshot();let props={...resolved(o)};delete props.masterId;delete props.overrides;delete props.groupId;delete props.artboardId;let id=crypto.randomUUID();(doc.masters??=[]).push({id,name:name.trim(),properties:props});o.masterId=id;o.overrides={};persist();refresh();$('masters').value=id};
+$('master').onclick=()=>{let o=obj();if(!o||o.locked||selection.size!==1)return;let name=prompt('Master name',o.name);if(!name?.trim())return;snapshot();let props={...resolved(o)};delete props.masterId;delete props.overrides;delete props.groupId;delete props.artboardId;delete props.locked;let id=crypto.randomUUID();(doc.masters??=[]).push({id,name:name.trim(),properties:props});o.masterId=id;o.overrides={};persist();refresh();$('masters').value=id};
 $('instance').onclick=()=>{let m=doc.masters?.find(m=>m.id===$('masters').value);if(!m)return;snapshot();let o={...m.properties,id:crypto.randomUUID(),masterId:m.id,overrides:{},name:m.name+' instance',x:480,y:270};doc.objects.push(placeOnBoard(o));selectOnly(o.id);persist();refresh()};
-$('detach').onclick=()=>{let o=obj();if(!o?.masterId||selection.size!==1)return;snapshot();let v={...resolved(o)};delete v.masterId;delete v.overrides;Object.assign(o,v);delete o.masterId;delete o.overrides;persist();refresh()};
-$('resetOverrides').onclick=()=>{let o=obj();if(!o?.masterId||selection.size!==1)return;snapshot();o.overrides={};persist();refresh()};
-const editMaster=document.createElement('button');editMaster.textContent='Update master from selection';$('masters').after(editMaster);editMaster.onclick=()=>{let o=obj(),m=doc.masters?.find(m=>m.id===$('masters').value);if(!o||!m||selection.size!==1)return;snapshot();let v={...resolved(o)};delete v.masterId;delete v.overrides;delete v.groupId;delete v.artboardId;m.properties=v;for(let inst of doc.objects.filter(x=>x.masterId===m.id)){let keep={id:inst.id,name:inst.name,x:inst.x,y:inst.y,masterId:inst.masterId,overrides:inst.overrides,groupId:inst.groupId,artboardId:inst.artboardId};Object.assign(inst,v,keep)}persist();refresh()};
+$('detach').onclick=()=>{let o=obj();if(!o?.masterId||o.locked||selection.size!==1)return;snapshot();let v={...resolved(o)};delete v.masterId;delete v.overrides;Object.assign(o,v);delete o.masterId;delete o.overrides;persist();refresh()};
+$('resetOverrides').onclick=()=>{let o=obj();if(!o?.masterId||o.locked||selection.size!==1)return;snapshot();o.overrides={};persist();refresh()};
+const editMaster=document.createElement('button');editMaster.textContent='Update master from selection';$('masters').after(editMaster);editMaster.onclick=()=>{let o=obj(),m=doc.masters?.find(m=>m.id===$('masters').value);if(!o||!m||o.locked||selection.size!==1)return;snapshot();let v={...resolved(o)};delete v.masterId;delete v.overrides;delete v.groupId;delete v.artboardId;delete v.locked;m.properties=v;for(let inst of doc.objects.filter(x=>x.masterId===m.id)){let keep={id:inst.id,name:inst.name,x:inst.x,y:inst.y,masterId:inst.masterId,overrides:inst.overrides,groupId:inst.groupId,artboardId:inst.artboardId,locked:inst.locked};Object.assign(inst,v,keep)}persist();refresh()};
 
 
 // Resizable panels: UI-only state, separately persisted from project history.

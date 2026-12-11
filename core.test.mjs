@@ -155,3 +155,35 @@ test('reordering and template replacement are confined to the current artboard',
  assert.deepEqual(boardObjects(replaced,'other'),[next.objects[1]]);
  assert.deepEqual(boardObjects(replaced,DEFAULT_BOARD).map(o=>o.id),['new']);
 });
+
+import {validAssets,captureAsset,instantiateAsset,appendBoardObjects,selectionLocked} from './core.mjs';
+test('assets snapshot effective linked artwork and clone complete groups across artboards',()=>{
+ const base={...d,objects:[{...o,id:'a',groupId:'g',masterId:'m',locked:true,overrides:{fill:'#FFD84A'}},{...o,id:'b',x:41,groupId:'g'}],groups:[{id:'g',name:'Pair'}],masters:[{id:'m',properties:o}]};
+ const saved=captureAsset(base,['a','b'],'asset','Pair asset');assert.equal(valid(saved),true);
+ const asset=saved.assets[0];assert.equal(asset.objects[0].fill,'#FFD84A');assert.equal(asset.objects[0].masterId,undefined);assert.equal(asset.objects[0].locked,undefined);
+ assert.deepEqual(saved.objects,base.objects);const other=addArtboard(saved,'other','Other');
+ let i=0;const added=instantiateAsset(other,'asset','other',()=> 'fresh'+ ++i);
+ assert.equal(valid(added.document),true);assert.deepEqual(added.document.objects.slice(0,2),base.objects);
+ const copies=boardObjects(added.document,'other');assert.equal(copies[1].x-copies[0].x,40);assert.equal((copies[0].x+copies[1].x)/2,480);
+ assert.notEqual(copies[0].groupId,'g');assert.equal(copies[0].groupId,copies[1].groupId);
+ assert.deepEqual(added.document.assets,saved.assets);assert.deepEqual(added.document.masters,base.masters);
+});
+test('partial group assets detach from incomplete hierarchy and malformed assets are rejected',()=>{
+ const base={...d,objects:[{...o,groupId:'g'},{...o,id:'b',groupId:'g'}],groups:[{id:'g',name:'Pair'}]};
+ const saved=captureAsset(base,['a'],'asset','Single');
+ assert.equal(saved.assets[0].objects[0].groupId,undefined);assert.deepEqual(saved.assets[0].groups,[]);
+ assert.equal(validAssets({...saved,assets:[{...saved.assets[0],objects:[{...o,masterId:'m'}]}]}),false);
+ assert.equal(valid({...saved,assets:[saved.assets[0],saved.assets[0]]}),false);
+ assert.equal(captureAsset(base,[],'empty','Empty'),null);
+});
+test('non-destructive template append preserves other boards and existing layers',()=>{
+ const next=addArtboard(d,'other','Other'),added=appendBoardObjects(next,'other',[{...o,id:'new'}]);
+ assert.deepEqual(added.objects[0],o);assert.equal(added.objects[1].artboardId,'other');
+ assert.equal(appendBoardObjects(next,'other',[o]),null);
+});
+test('layer locks are local, optional and excluded from masters and overrides',()=>{
+ const linked={...o,masterId:'m',locked:true,overrides:{locked:false}},base={...d,objects:[linked],masters:[{id:'m',properties:o}]};
+ assert.equal(valid(base),true);assert.equal(resolve(base,linked).locked,true);assert.equal(selectionLocked(base,['a']),true);
+ assert.equal(selectionLocked(base,[]),false);assert.equal(valid({...d,objects:[{...o,locked:'true'}]}),false);
+ assert.equal(valid({...d,masters:[{id:'m',properties:{...o,locked:true}}]}),false);
+});

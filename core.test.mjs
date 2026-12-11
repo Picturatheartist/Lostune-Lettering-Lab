@@ -102,3 +102,19 @@ test('duplicating a complete group creates independent hierarchy IDs and retains
  assert.notEqual(next.document.objects[2].groupId,'g');assert.equal(next.document.objects[2].masterId,'m');
  assert.deepEqual(next.document.masters,base.masters);assert.equal(resolve(next.document,next.document.objects[2]).groupId,next.document.objects[2].groupId);
 });
+
+import {normalizeWorkspace,workspaceLayout,resizeWorkspace} from './core.mjs';
+test('workspace sizes are sanitized, bounded and independent of documents',()=>{
+ const p=normalizeWorkspace({library:{width:999,hidden:'true'},layers:{width:-1},inspector:{width:NaN,hidden:true}});
+ assert.deepEqual(p,{library:{width:420,hidden:false},layers:{width:145,hidden:false},inspector:{width:244,hidden:true}});
+ assert.deepEqual(workspaceLayout(p,1440).widths,{library:420,layers:145,inspector:0});
+});
+test('workspace fitting protects central canvas while keeping preferred sizes',()=>{
+ const p=normalizeWorkspace({library:{width:420},layers:{width:350},inspector:{width:440}});
+ const actual=workspaceLayout(p,1100).widths;
+ assert.ok(Object.values(actual).reduce((a,b)=>a+b,0)+18+340<=1100);
+ assert.equal(p.library.width,420);
+ const resized=resizeWorkspace(normalizeWorkspace(),1280,'library',1000);
+ assert.ok(Object.values(workspaceLayout(resized,1280).widths).reduce((a,b)=>a+b,0)+18+340<=1280);
+ assert.equal(workspaceLayout(normalizeWorkspace(),390).wide,false);
+});

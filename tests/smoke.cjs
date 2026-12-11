@@ -489,3 +489,45 @@ test('group selection from canvas and individual layer editing preserve group me
  const input=page.locator('#props label').filter({hasText:/^text$/}).locator('input');await input.fill('GROUP MEMBER');await input.press('Tab');
  const after=await read();expect(after.objects.at(-1).groupId).toBe(before.objects.at(-1).groupId);expect(after.objects.at(-1).text).toBe('GROUP MEMBER');
 });
+
+test('workspace panels resize, collapse and restore without changing artwork or history',async({page})=>{
+ await page.setViewportSize({width:1440,height:900});await page.goto(process.env.DESIGN_LAB_URL || 'http://localhost:4173');
+ await expect(page.locator('#status')).toHaveText('Saved locally and backed up');
+ const read=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('lostune-design-core')));
+ const original=await read(),library=page.locator('#library'),split=page.locator('#split-library');
+ const before=(await library.boundingBox()).width,box=await split.boundingBox();
+ await page.mouse.move(box.x+box.width/2,box.y+box.height/2);await page.mouse.down();await page.mouse.move(box.x+box.width/2+40,box.y+box.height/2,{steps:4});await page.mouse.up();
+ expect((await library.boundingBox()).width).toBeCloseTo(before+40,0);
+ await split.focus();await page.keyboard.press('ArrowRight');
+ expect((await library.boundingBox()).width).toBeCloseTo(before+56,0);
+ await page.locator('#toggle-library').click();await expect(library).toBeHidden();
+ await page.reload();await expect(library).toBeHidden();
+ await page.locator('#toggle-library').click();expect((await library.boundingBox()).width).toBeCloseTo(before+56,0);
+ await page.locator('#resetWorkspace').click();expect((await library.boundingBox()).width).toBeCloseTo(before,0);
+ expect(await read()).toEqual(original);await page.locator('#undo').click();expect(await read()).toEqual(original);
+ await page.setViewportSize({width:390,height:844});await expect(split).toBeHidden();await expect(page.locator('#stage')).toBeVisible();
+});
+test('layer search is nondestructive and visibility and renaming are reversible',async({page})=>{
+ await page.goto(process.env.DESIGN_LAB_URL || 'http://localhost:4173');
+ await expect(page.locator('#status')).toHaveText('Saved locally and backed up');
+ const read=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('lostune-design-core'))),layers=page.locator('#layers button'),original=await read(),id=original.objects.at(-1).id;
+ await page.locator('#layerSearch').fill('button');await expect(layers).toHaveCount(1);
+ expect(await read()).toEqual(original);await expect(page.locator('#selectionInfo')).toContainText('button');
+ await page.locator('#clearLayerSearch').click();await expect(layers).toHaveCount(original.objects.length);
+ await page.locator('#layerVisibility').click();await expect(page.locator('#stage g[data-id="'+id+'"]')).toHaveCount(0);
+ await expect(page.locator('#layerVisibility')).toHaveText('Show selection');
+ await page.locator('#undo').click();expect(await read()).toEqual(original);
+ page.once('dialog',d=>d.accept('Main action'));await page.locator('#layerRename').click();
+ expect((await read()).objects.at(-1).name).toBe('Main action');
+ await page.locator('#undo').click();expect(await read()).toEqual(original);
+});
+test('visibility changes on linked layers remain local overrides',async({page})=>{
+ await page.goto(process.env.DESIGN_LAB_URL || 'http://localhost:4173');
+ await expect(page.locator('#status')).toHaveText('Saved locally and backed up');
+ const read=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('lostune-design-core')));
+ page.once('dialog',d=>d.accept('Visible master'));await page.locator('#master').click();await page.locator('#instance').click();
+ const before=await read();await page.locator('#layerVisibility').click();const after=await read();
+ expect(after.masters).toEqual(before.masters);expect(after.objects.at(-1).overrides.visible).toBe(false);
+ await expect(page.locator('#stage g[data-id="'+before.objects.at(-2).id+'"]')).toBeVisible();
+ await page.locator('#undo').click();expect(await read()).toEqual(before);
+});

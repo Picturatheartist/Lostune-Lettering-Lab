@@ -143,3 +143,37 @@ export function duplicateGrouped(d,ids,newId,offset=20){
  const copies=objects.map(o=>({...JSON.parse(JSON.stringify(o)),id:newId(),name:o.name+' copy',x:o.x+offset,y:o.y+offset,...(o.groupId!==undefined?{groupId:map.get(o.groupId)||o.groupId}:{})}));
  return {document:{...d,...(d.groups||addedGroups.length?{groups:[...groups,...addedGroups]}:{}),objects:[...d.objects,...copies]},ids:copies.map(o=>o.id)};
 }
+
+// Workspace preferences never belong to the artwork document.
+export const PANEL_LIMITS=Object.freeze({library:[160,420,244],layers:[145,350,174],inspector:[185,440,244]});
+export function normalizeWorkspace(value){
+ const panels={};for(const [name,[min,max,initial]] of Object.entries(PANEL_LIMITS)){
+  const raw=value?.[name];panels[name]={width:Number.isFinite(raw?.width)?Math.round(Math.max(min,Math.min(max,raw.width))):initial,hidden:raw?.hidden===true};
+ }
+ return panels;
+}
+export function workspaceLayout(value,viewportWidth){
+ const prefs=normalizeWorkspace(value),wide=viewportWidth>=1100,medium=viewportWidth>=701;
+ const keys=Object.keys(PANEL_LIMITS),active=keys.filter(k=>!prefs[k].hidden&&(wide||(medium&&k!=='library')));
+ const widths=Object.fromEntries(keys.map(k=>[k,prefs[k].hidden?0:prefs[k].width]));
+ const minCanvas=wide?340:260,splitter=wide?6:0;
+ if(medium){
+  const budget=Math.max(0,viewportWidth-minCanvas-active.length*splitter);
+  const total=active.reduce((n,k)=>n+widths[k],0),minimum=active.reduce((n,k)=>n+PANEL_LIMITS[k][0],0);
+  if(total>budget&&total>minimum){
+   const fraction=Math.max(0,Math.min(1,(budget-minimum)/(total-minimum)));
+   for(const k of active)widths[k]=Math.floor(PANEL_LIMITS[k][0]+(widths[k]-PANEL_LIMITS[k][0])*fraction);
+  }
+ }
+ return {widths,wide,medium};
+}
+export function resizeWorkspace(value,viewportWidth,key,requested){
+ const prefs=normalizeWorkspace(value),layout=workspaceLayout(prefs,viewportWidth);
+ if(!PANEL_LIMITS[key]||prefs[key].hidden||!layout.wide||!Number.isFinite(requested))return prefs;
+ const others=Object.keys(PANEL_LIMITS).filter(k=>k!==key&&!prefs[k].hidden);
+ const budget=viewportWidth-340-(others.length+1)*6-others.reduce((n,k)=>n+layout.widths[k],0);
+ const [min,max]=PANEL_LIMITS[key];prefs[key].width=Math.round(Math.max(min,Math.min(max,budget,requested)));
+ // Freeze other panels at their current effective widths during the explicit resize.
+ for(const k of others)prefs[k].width=layout.widths[k];
+ return prefs;
+}

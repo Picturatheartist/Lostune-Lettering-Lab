@@ -1,1 +1,19 @@
-# Lostune-Lettering-Lab
+# Lostune Design Lab
+
+Shared, non-destructive SVG document editor for Lostune. Phase 2 of the approved graphic bible; Unity integration is out of scope.
+
+## Development and validation
+
+Run `node --test core.test.mjs` for document and geometry tests. Serve the repository with `python3 -m http.server 4173` and install Playwright (`npm install --no-save @playwright/test@1.51.1`, `npx playwright install chromium`); copy `tests/smoke.cjs` to `tests/smoke.spec.cjs` and run `npx playwright test tests/smoke.spec.cjs --workers=1`.
+
+GitHub Actions validates the checked-out application and the matching GitHub Pages deployment. Older push validations are cancelled; manual runs use a separate concurrency group.
+
+## Roadmap checkpoint
+
+- P0: baseline commit `20c66bd`, validation #102: 9 core and 17 browser checks per environment passed. Visual review, cross-browser validation and pixel-level font/export equivalence remain open.
+- P1: canvas navigation and keyboard editing; next: multi-selection, transform handles, grouping, snapping, artboards and incremental module migration.
+- P2–P5: follow the graphic bible; existing prototypes are not final assets.
+
+## Canvas navigation
+
+Wheel or +/− to zoom, F or Fit to reset the viewport. Hold Space and drag, use middle mouse, or toggle Hand to pan. Arrow keys nudge one document unit (Shift: ten). Ctrl/Cmd+Z undoes, Shift+Ctrl/Cmd+Z or Ctrl/Cmd+Y redoes, Ctrl/Cmd+D duplicates, Delete removes the selected object, Escape clears selection. Shortcuts do not intercept editable text fields. Viewport changes never enter the document history or exports.

@@ -294,3 +294,39 @@ test('malformed rendering properties are rejected without replacing artwork',asy
  await expect(page.locator('#status')).toContainText('Invalid');
  expect(await page.locator('#stage g[data-id]').evaluateAll(nodes=>nodes.map(n=>n.dataset.id))).toEqual(ids);
 });
+
+test('canvas zoom and pan are independent from artwork, history and SVG export',async({page})=>{
+ await page.goto(process.env.DESIGN_LAB_URL || 'http://localhost:4173');
+ await expect(page.locator('#status')).toHaveText('Saved locally and backed up');
+ const stage=page.locator('#stage'),read=()=>stage.getAttribute('viewBox');
+ const initial=await read();
+ const artwork=()=>stage.locator('g[data-id]').evaluateAll(nodes=>nodes.map(n=>n.getAttribute('transform')));
+ const original=await artwork();
+ await page.locator('#zoomIn').click();await expect(page.locator('#zoomValue')).toHaveText('125%');
+ expect(await read()).not.toBe(initial);
+ await page.locator('#panMode').click();
+ const box=await stage.boundingBox(),x=box.x+box.width/2,y=box.y+box.height/2;
+ const zoomed=await read();
+ await page.mouse.move(x,y);await page.mouse.down();await page.mouse.move(x+30,y+20,{steps:3});await page.mouse.up();
+ expect(await read()).not.toBe(zoomed);expect(await artwork()).toEqual(original);
+ await page.locator('#panMode').click();
+ const pending=page.waitForEvent('download');await page.locator('#svgExport').click();
+ const svg=require('node:fs').readFileSync(await (await pending).path(),'utf8');
+ expect(svg).toContain('viewBox="0 0 960 540"');expect(svg).not.toContain('data-selection');
+ await page.locator('#fitView').click();await expect(stage).toHaveAttribute('viewBox',initial);
+ await page.locator('#undo').click();expect(await artwork()).toEqual(original);
+});
+test('keyboard editing supports nudge, duplicate, undo and does not intercept text fields',async({page})=>{
+ await page.goto(process.env.DESIGN_LAB_URL || 'http://localhost:4173');
+ await expect(page.locator('#status')).toHaveText('Saved locally and backed up');
+ const stage=page.locator('#stage'),items=stage.locator('g[data-id]'),last=items.last(),n=await items.count();
+ await stage.focus();const original=await last.getAttribute('transform');
+ await page.keyboard.press('ArrowRight');const moved=await last.getAttribute('transform');expect(moved).not.toBe(original);
+ await page.keyboard.press('Control+z');await expect(last).toHaveAttribute('transform',original);
+ await page.keyboard.press('Control+Shift+z');await expect(last).toHaveAttribute('transform',moved);
+ await page.keyboard.press('Control+d');await expect(items).toHaveCount(n+1);
+ await page.keyboard.press('Delete');await expect(items).toHaveCount(n);
+ const input=page.locator('#props label').filter({hasText:/^text$/}).locator('input');
+ await input.fill('Hello');await input.press('End');await input.press('Backspace');await expect(input).toHaveValue('Hell');
+ await expect(items).toHaveCount(n);
+});

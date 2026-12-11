@@ -22,3 +22,16 @@ test('reject malformed motion and unsupported package versions',()=>{
  assert.throws(()=>unpack({...d,format:'lostune-project',version:2}),/Invalid/);
  assert.throws(()=>unpack({format:'lostune-project',version:2,document:d}),/Invalid/);
 });
+
+import {ARTBOARD,zoomView,MIN_ZOOM,MAX_ZOOM} from './core.mjs';
+test('canvas zoom preserves the point under the cursor',()=>{
+ const anchor={x:240,y:135},v=zoomView(ARTBOARD,2,anchor);
+ assert.deepEqual(v,{x:120,y:67.5,width:480,height:270});
+ assert.deepEqual(zoomView(v,1,anchor),ARTBOARD);
+});
+test('canvas zoom is bounded and rejects invalid input',()=>{
+ const anchor={x:480,y:270};
+ assert.equal(zoomView(ARTBOARD,999,anchor).width,ARTBOARD.width/MAX_ZOOM);
+ assert.equal(zoomView(ARTBOARD,.01,anchor).width,ARTBOARD.width/MIN_ZOOM);
+ assert.deepEqual(zoomView(ARTBOARD,NaN,anchor),ARTBOARD);
+});

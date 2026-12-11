@@ -2,6 +2,7 @@ name: Design Lab validation
 on:
   push:
     branches: [main]
+  deployment_status:
   workflow_dispatch:
     inputs:
       deployed:
@@ -12,6 +13,7 @@ permissions:
   contents: read
 jobs:
   core:
+    if: github.event_name != 'deployment_status'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -22,6 +24,7 @@ jobs:
       - run: node --check editor.mjs
       - run: node --test core.test.mjs
   browser:
+    if: github.event_name != 'deployment_status' || (github.event.deployment_status.state == 'success' && github.event.deployment.environment == 'github-pages')
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -31,7 +34,7 @@ jobs:
       - run: npm install --no-save @playwright/test@1.51.1
       - run: npx playwright install --with-deps chromium
       - env:
-          DESIGN_LAB_URL: ${{ inputs.deployed && 'https://picturatheartist.github.io/Lostune-Lettering-Lab/' || 'http://localhost:4173' }}
+          DESIGN_LAB_URL: ${{ (inputs.deployed || github.event_name == 'deployment_status') && 'https://picturatheartist.github.io/Lostune-Lettering-Lab/' || 'http://localhost:4173' }}
         run: |
           python3 -m http.server 4173 &
           for i in {1..30}; do curl -fsS http://localhost:4173/ >/dev/null && break; sleep 1; done

@@ -25,3 +25,24 @@ export function zoomView(view,requested,anchor){
  const width=ARTBOARD.width/zoom,height=ARTBOARD.height/zoom;
  return {x:anchor.x-(anchor.x-view.x)*width/view.width,y:anchor.y-(anchor.y-view.y)*height/view.height,width,height};
 }
+
+// Move selected objects one layer step without changing their relative order.
+export function reorderSelection(objects,ids,direction){
+ const result=objects.slice(),selected=new Set(ids);
+ if(direction>0){
+  for(let i=result.length-2;i>=0;i--)if(selected.has(result[i].id)&&!selected.has(result[i+1].id))[result[i],result[i+1]]=[result[i+1],result[i]];
+ }else if(direction<0){
+  for(let i=1;i<result.length;i++)if(selected.has(result[i].id)&&!selected.has(result[i-1].id))[result[i],result[i-1]]=[result[i-1],result[i]];
+ }
+ return result;
+}
+// Align object anchors, not bounding-box edges. Return patches, never mutate inputs.
+export function alignAnchors(objects,axis,operation){
+ if(!['x','y'].includes(axis)||objects.length<2)return [];
+ const ordered=objects.slice().sort((a,b)=>a[axis]-b[axis]);
+ const first=ordered[0][axis],last=ordered.at(-1)[axis];
+ const center=objects.reduce((sum,o)=>sum+o[axis],0)/objects.length;
+ if(operation==='center')return objects.map(o=>({id:o.id,[axis]:center}));
+ if(operation==='distribute'&&objects.length>=3)return ordered.map((o,i)=>({id:o.id,[axis]:first+(last-first)*i/(ordered.length-1)}));
+ return [];
+}

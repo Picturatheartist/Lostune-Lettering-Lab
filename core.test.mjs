@@ -35,3 +35,19 @@ test('canvas zoom is bounded and rejects invalid input',()=>{
  assert.equal(zoomView(ARTBOARD,.01,anchor).width,ARTBOARD.width/MIN_ZOOM);
  assert.deepEqual(zoomView(ARTBOARD,NaN,anchor),ARTBOARD);
 });
+
+import {reorderSelection,alignAnchors} from './core.mjs';
+test('layer steps preserve selection order and leave source untouched',()=>{
+ const items=['a','b','c','d','e'].map(id=>({id})),ids=['b','c'];
+ assert.deepEqual(reorderSelection(items,ids,1).map(o=>o.id),['a','d','b','c','e']);
+ assert.deepEqual(reorderSelection(items,ids,-1).map(o=>o.id),['b','c','a','d','e']);
+ assert.deepEqual(reorderSelection(items,['d','e'],1),items);
+ assert.deepEqual(items.map(o=>o.id),['a','b','c','d','e']);
+});
+test('anchor alignment and distribution are deterministic and non-destructive',()=>{
+ const items=[{id:'a',x:0,y:15},{id:'b',x:30,y:0},{id:'c',x:90,y:30}];
+ assert.deepEqual(alignAnchors(items,'x','center'),items.map(o=>({id:o.id,x:40})));
+ assert.deepEqual(alignAnchors(items,'x','distribute'),[{id:'a',x:0},{id:'b',x:45},{id:'c',x:90}]);
+ assert.deepEqual(alignAnchors(items.slice(0,2),'x','distribute'),[]);
+ assert.equal(items[1].x,30);
+});

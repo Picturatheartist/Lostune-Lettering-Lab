@@ -17,3 +17,6 @@ GitHub Actions validates the checked-out application and the matching GitHub Pag
 ## Canvas navigation
 
 Wheel or +/− to zoom, F or Fit to reset the viewport. Hold Space and drag, use middle mouse, or toggle Hand to pan. Arrow keys nudge one document unit (Shift: ten). Ctrl/Cmd+Z undoes, Shift+Ctrl/Cmd+Z or Ctrl/Cmd+Y redoes, Ctrl/Cmd+D duplicates, Delete removes the selected object, Escape clears selection. Shortcuts do not intercept editable text fields. Viewport changes never enter the document history or exports.
+
+### Multi-selection (0.12)
+Shift/Ctrl/Cmd-click layers or canvas objects to toggle selection; Ctrl/Cmd+A selects all. Drag, nudge, duplicate, delete and layer order apply to the selected objects as one history operation. The collective inspector aligns or distributes object anchors (not visual bounds). Selection is transient and never exported. Group hierarchy and visual-bounds transform handles remain future work.

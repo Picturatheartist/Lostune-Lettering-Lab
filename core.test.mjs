@@ -9,3 +9,16 @@ test('reject dangling and duplicate masters',()=>{const m={id:'m',properties:o};
 test('reject invalid effective properties',()=>{const m={id:'m',properties:o};assert.equal(valid({...d,masters:[m],objects:[{...o,masterId:'m',overrides:{w:-1}}]}),false)});
 test('preserve local identity despite legacy overrides',()=>{const i={...o,masterId:'m',overrides:{id:'other',x:99,name:'other',fill:'#FFD84A'}};const v=resolve({...d,masters:[{id:'m',properties:o}]},i);assert.equal(v.id,o.id);assert.equal(v.x,o.x);assert.equal(v.name,o.name);assert.equal(v.fill,'#FFD84A')});
 test('reject malformed overrides and masters',()=>{assert.equal(valid({...d,masters:[{id:'m',properties:{}}]}),false);assert.equal(valid({...d,objects:[{...o,overrides:[]}]}),false)});
+
+test('reject invalid optional rendering properties in objects and overrides',()=>{
+ const m={id:'m',properties:o};
+ for(const bad of [{text:42},{visible:'false'},{outerColor:'#bad'},{spacing:'large'},{font:[]},{tier:null}]){
+  assert.equal(valid({...d,objects:[{...o,...bad}]}),false);
+  assert.equal(valid({...d,masters:[m],objects:[{...o,masterId:'m',overrides:bad}]}),false);
+ }
+});
+test('reject malformed motion and unsupported package versions',()=>{
+ for(const motion of [[],{duration:0},{intensity:'high'},{loop:1},{name:{}}])assert.equal(valid({...d,motion}),false);
+ assert.throws(()=>unpack({...d,format:'lostune-project',version:2}),/Invalid/);
+ assert.throws(()=>unpack({format:'lostune-project',version:2,document:d}),/Invalid/);
+});

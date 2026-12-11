@@ -168,26 +168,44 @@ test('SVG export preserves static artwork geometry and appearance attributes',as
  expect(actual).toEqual(expected);
 });
 
-test('font export embeds font resources or explicitly reports retrieval failure',async({page})=>{
+test('font export embeds usable resources for Spanish and English',async({page})=>{
  await page.goto(process.env.DESIGN_LAB_URL || 'http://localhost:4173');
  await page.locator('#tabs button').filter({hasText:'Typography'}).click();
  page.once('dialog',d=>d.accept());
  await page.locator('#cards button').first().click();
+ const prop=page.locator('#props label').filter({hasText:/^text$/}).locator('input');
+ const sample='¡AV Ñandú! Café Ü';
+ await prop.fill(sample);await prop.press('Tab');
+ expect(await page.evaluate(async sample=>{const faces=await document.fonts.load('400 48px "Rammetto One"',sample);return faces.length>0&&faces.every(f=>f.status==='loaded')},sample)).toBe(true);
  await page.evaluate(()=>document.fonts.ready);
- const pending=page.waitForEvent('download',{timeout:20000}).catch(()=>null);
+ const pending=page.waitForEvent('download',{timeout:20000});
  await page.locator('#svgExport').click();
- const download=await pending;
- if(download){
- const source=require('node:fs').readFileSync(await download.path(),'utf8');
+ const source=require('node:fs').readFileSync(await (await pending).path(),'utf8');
  expect(source).toContain('@font-face');
  expect(source).toMatch(/url\(["']?data:/);
  expect(source).not.toMatch(/url\(["']?https?:/);
- }else await expect(page.locator('#status')).toContainText('SVG export failed');
+ const check=await page.evaluate(async source=>{
+  const doc=new DOMParser().parseFromString(source,'image/svg+xml'),style=doc.querySelector('style');
+  const glyphs=[...doc.querySelectorAll('text')].map(n=>n.textContent).join('');
+  const css=style.textContent;
+  const urls=[...css.matchAll(/url\(["']?(data:[^"')]+)["']?\)/g)].map(m=>m[1]);
+  const valid=urls.length>0&&(await Promise.all(urls.map(async u=>{
+   const bytes=new Uint8Array(await (await fetch(u)).arrayBuffer());
+   const magic=String.fromCharCode(...bytes.slice(0,4));
+   return ['wOFF','wOF2','OTTO'].includes(magic)||(bytes[0]===0&&bytes[1]===1&&bytes[2]===0&&bytes[3]===0);
+  }))).every(Boolean);
+  return {valid,glyphs};
+ },source);
+ expect(check.valid).toBe(true);
+ expect(check.glyphs).toContain(sample);
+});
+test('font export reports network failure rather than silently substituting',async({page})=>{
+ await page.goto(process.env.DESIGN_LAB_URL || 'http://localhost:4173');
+ await page.evaluate(()=>document.fonts.ready);
  await page.route('https://fonts.googleapis.com/**',route=>route.abort());
  await page.locator('#svgExport').click();
  await expect(page.locator('#status')).toContainText('SVG export failed');
 });
-
 test('emblem gradients are isolated and deterministic across renders',async({page})=>{
  await page.goto(process.env.DESIGN_LAB_URL || 'http://localhost:4173');
  await page.evaluate(()=>document.fonts.ready);
@@ -222,4 +240,53 @@ test('component labels fit the available width and avoid track overlap',async({p
  await prop('component').selectOption('Tabs');
  for(const [i,name] of ['General','Audio','Video'].entries()){await prop('Tab '+(i+1)).fill(name);await prop('Tab '+(i+1)).press('Tab')}
  await expect(stage.locator('g[data-id]').last().locator('text')).toHaveCount(3);
+});
+
+test('linked masters propagate changes, preserve overrides and detach independently',async({page})=>{
+ await page.goto(process.env.DESIGN_LAB_URL || 'http://localhost:4173');
+ await expect(page.locator('#status')).toHaveText('Saved locally and backed up');
+ const layers=page.locator('#layers button');
+ const setText=async value=>{const input=page.locator('#props label').filter({hasText:/^text$/}).locator('input');await input.fill(value);await input.press('Tab')};
+ const read=()=>page.evaluate(()=>{const i=JSON.parse(localStorage.getItem('lostune-project-index'));return i.projectList.find(p=>p.id===i.activeProject).document});
+ const rendered=id=>page.locator('#stage g[data-id="'+id+'"] text').last();
+ const original=(await read()).objects.at(-1).id;
+ page.once('dialog',d=>d.accept('Linked button'));await page.locator('#master').click();
+ await page.locator('#instance').click();const a=(await read()).objects.at(-1).id;
+ await setText('LOCAL');
+ await page.locator('#instance').click();const b=(await read()).objects.at(-1).id;
+ await layers.nth(2).click();await setText('MASTER');
+ await page.getByRole('button',{name:'Update master from selection',exact:true}).click();
+ await expect(rendered(original)).toHaveText('MASTER');await expect(rendered(a)).toHaveText('LOCAL');await expect(rendered(b)).toHaveText('MASTER');
+ await layers.nth(1).click();await page.locator('#resetOverrides').click();await expect(rendered(a)).toHaveText('MASTER');
+ await page.locator('#detach').click();expect((await read()).objects.find(o=>o.id===a).masterId).toBeUndefined();
+ await layers.nth(2).click();await setText('UPDATED');await page.getByRole('button',{name:'Update master from selection',exact:true}).click();
+ await expect(rendered(a)).toHaveText('MASTER');await expect(rendered(b)).toHaveText('UPDATED');
+ await page.reload();await expect(rendered(a)).toHaveText('MASTER');await expect(rendered(b)).toHaveText('UPDATED');
+});
+test('click selection does not consume undo and drag is a single reversible edit',async({page})=>{
+ await page.goto(process.env.DESIGN_LAB_URL || 'http://localhost:4173');
+ await expect(page.locator('#status')).toHaveText('Saved locally and backed up');
+ const count=await page.locator('#stage g[data-id]').count();
+ await page.locator('#add').click();
+ const last=page.locator('#stage g[data-id]').last();
+ const box=await last.boundingBox();
+ const x=box.x+box.width/2,y=box.y+box.height/2;
+ await page.mouse.click(x,y);
+ await page.locator('#undo').click();await expect(page.locator('#stage g[data-id]')).toHaveCount(count);
+ await page.locator('#redo').click();await expect(last).toBeVisible();
+ const before=await last.getAttribute('transform');
+ await page.mouse.move(x,y);await page.mouse.down();await page.mouse.move(x+35,y+20,{steps:5});await page.mouse.up();
+ const moved=await last.getAttribute('transform');expect(moved).not.toBe(before);
+ await page.locator('#undo').click();await expect(last).toHaveAttribute('transform',before);
+ await page.locator('#redo').click();await expect(last).toHaveAttribute('transform',moved);
+});
+test('malformed rendering properties are rejected without replacing artwork',async({page})=>{
+ await page.goto(process.env.DESIGN_LAB_URL || 'http://localhost:4173');
+ await expect(page.locator('#status')).toHaveText('Saved locally and backed up');
+ const original=await page.evaluate(()=>JSON.parse(localStorage.getItem('lostune-design-core')));
+ const ids=await page.locator('#stage g[data-id]').evaluateAll(nodes=>nodes.map(n=>n.dataset.id));
+ original.objects[0].outerColor='#bad';
+ await page.locator('#file').setInputFiles({name:'invalid.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(original))});
+ await expect(page.locator('#status')).toContainText('Invalid');
+ expect(await page.locator('#stage g[data-id]').evaluateAll(nodes=>nodes.map(n=>n.dataset.id))).toEqual(ids);
 });

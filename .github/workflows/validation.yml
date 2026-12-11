@@ -2,19 +2,55 @@ name: Design Lab validation
 on:
   push:
     branches: [main]
-  deployment_status:
   workflow_dispatch:
     inputs:
       deployed:
-        description: Test public GitHub Pages deployment
+        description: Also test public GitHub Pages deployment (main only)
         type: boolean
         default: false
 permissions:
   contents: read
+# Deployment status events must not cancel or duplicate push validation.
+# Manual checks have a separate group and cannot cancel the latest push.
+concurrency:
+  group: design-lab-validation-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: true
 jobs:
-  core:
-    if: github.event_name != 'deployment_status'
+  retire-obsolete:
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - name: Cancel older runs of this workflow on main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          api="repos/$GITHUB_REPOSITORY"
+          head=$(gh api "$api/git/ref/heads/main" --jq .object.sha)
+          if [[ "$head" != "$GITHUB_SHA" ]]; then
+            echo "This run is already superseded; leaving newer validation untouched."
+            exit 0
+          fi
+          # Includes legacy runs created before concurrency was introduced.
+          # Never cancel Pages deployments, manual checks, or newer runs.
+          ids=$(gh api --paginate "$api/actions/workflows/validation.yml/runs?branch=main&per_page=100" \
+            --jq ".workflow_runs[] | select(.run_number < $GITHUB_RUN_NUMBER and .head_sha != \"$GITHUB_SHA\" and .status != \"completed\" and (.event == \"push\" or .event == \"deployment_status\")) | .id")
+          for id in $ids; do
+            [[ "$id" != "$GITHUB_RUN_ID" ]] || continue
+            echo "Cancelling obsolete validation run $id"
+            if ! gh api --method POST "$api/actions/runs/$id/cancel"; then
+              status=$(gh api "$api/actions/runs/$id" --jq .status)
+              [[ "$status" == completed ]] || exit 1
+            fi
+          done
+  core:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -24,8 +60,8 @@ jobs:
       - run: node --check editor.mjs
       - run: node --test core.test.mjs
   browser:
-    if: github.event_name != 'deployment_status' || (github.event.deployment_status.state == 'success' && github.event.deployment.environment == 'github-pages')
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -33,16 +69,23 @@ jobs:
           node-version: '22'
       - run: npm install --no-save @playwright/test@1.51.1
       - run: npx playwright install --with-deps chromium
-      - env:
-          DESIGN_LAB_URL: ${{ (inputs.deployed || github.event_name == 'deployment_status') && 'https://picturatheartist.github.io/Lostune-Lettering-Lab/' || 'http://localhost:4173' }}
+      - name: Test checked-out application
+        env:
+          DESIGN_LAB_URL: http://localhost:4173
         run: |
           python3 -m http.server 4173 &
           for i in {1..30}; do curl -fsS http://localhost:4173/ >/dev/null && break; sleep 1; done
+          curl -fsS http://localhost:4173/ >/dev/null
           cp tests/smoke.cjs tests/smoke.spec.cjs
           npx playwright test tests/smoke.spec.cjs --workers=1
   public:
-    if: github.event_name == 'push'
+    if: github.event_name == 'push' || inputs.deployed
     runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    needs: [core, browser]
+    env:
+      DESIGN_LAB_URL: https://picturatheartist.github.io/Lostune-Lettering-Lab/
+      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -50,15 +93,42 @@ jobs:
           node-version: '22'
       - run: npm install --no-save @playwright/test@1.51.1
       - run: npx playwright install --with-deps chromium
-      - name: Wait for deployed editor to match commit
+      - name: Wait for all deployed application files to match main
+        shell: bash
         run: |
+          set -euo pipefail
+          check_head() {
+            local head
+            head=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
+            if [[ "$head" != "$GITHUB_SHA" ]]; then
+              echo "::error::Run is superseded or is not testing main; public validation is not valid."
+              exit 1
+            fi
+          }
           for i in {1..60}; do
-            if curl -fsS "https://picturatheartist.github.io/Lostune-Lettering-Lab/editor.mjs?sha=${GITHUB_SHA}&attempt=$i" -o /tmp/deployed-editor.mjs && cmp -s editor.mjs /tmp/deployed-editor.mjs; then exit 0; fi
+            check_head
+            match=true
+            for file in index.html core.mjs editor.mjs; do
+              if ! curl -fsS --max-time 15 -H 'Cache-Control: no-cache' "${DESIGN_LAB_URL}$file?sha=${GITHUB_SHA}&attempt=$i" -o "/tmp/deployed-$file" || ! cmp -s "$file" "/tmp/deployed-$file"; then
+                match=false
+              fi
+            done
+            if [[ "$match" == true ]]; then exit 0; fi
             sleep 10
           done
+          echo "::error::Public application does not match the tested commit."
           exit 1
-      - env:
-          DESIGN_LAB_URL: https://picturatheartist.github.io/Lostune-Lettering-Lab/
+      - name: Test deployed application
         run: |
           cp tests/smoke.cjs tests/smoke.spec.cjs
           npx playwright test tests/smoke.spec.cjs --workers=1
+      - name: Verify deployment did not change during tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          head=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
+          [[ "$head" == "$GITHUB_SHA" ]]
+          for file in index.html core.mjs editor.mjs; do
+            curl -fsS --max-time 15 -H 'Cache-Control: no-cache' "${DESIGN_LAB_URL}$file?sha=${GITHUB_SHA}&verify=$GITHUB_RUN_ID" -o "/tmp/deployed-$file"
+            cmp "$file" "/tmp/deployed-$file"
+          done

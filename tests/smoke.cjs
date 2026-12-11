@@ -139,3 +139,31 @@ test('quota failure reports successful IndexedDB fallback',async({page})=>{
  const pending=page.waitForEvent('download');await page.locator('#savePackage').click();
  expect((await pending).suggestedFilename()).toMatch(/\.lostune\.json$/);
  });
+
+test('every module can apply a library preset and undo it',async({page})=>{
+ const errors=[];page.on('pageerror',e=>errors.push(e.message));
+ await page.goto(process.env.DESIGN_LAB_URL || 'http://localhost:4173');
+ await expect(page.locator('#status')).toHaveText('Saved locally and backed up');
+ const tabs=page.locator('#tabs button');
+ for(let i=0;i<await tabs.count();i++){
+  await tabs.nth(i).click();
+  const before=await page.locator('#stage g[data-id]').evaluateAll(nodes=>nodes.map(n=>n.getAttribute('data-id')));
+  const accept=d=>d.accept();page.on('dialog',accept);
+  try{await page.locator('#cards button').first().click()}finally{page.off('dialog',accept)}
+  await expect(page.locator('#stage g[data-id]').first()).toBeVisible();
+  await page.locator('#stop').click();
+  await page.locator('#undo').click();
+  expect(await page.locator('#stage g[data-id]').evaluateAll(nodes=>nodes.map(n=>n.getAttribute('data-id')))).toEqual(before);
+ }
+ expect(errors).toEqual([]);
+});
+test('SVG export preserves static artwork geometry and appearance attributes',async({page})=>{
+ await page.goto(process.env.DESIGN_LAB_URL || 'http://localhost:4173');
+ await page.evaluate(()=>document.fonts.ready);
+ await page.locator('#stop').click();
+ const expected=await page.locator('#stage').evaluate(s=>{const c=s.cloneNode(true);c.querySelectorAll('[data-selection]').forEach(n=>n.remove());return Array.from(c.children,n=>new XMLSerializer().serializeToString(n))});
+ const pending=page.waitForEvent('download');await page.locator('#svgExport').click();
+ const svg=require('node:fs').readFileSync(await (await pending).path(),'utf8');
+ const actual=await page.evaluate(s=>Array.from(new DOMParser().parseFromString(s,'image/svg+xml').documentElement.children,n=>new XMLSerializer().serializeToString(n)),svg);
+ expect(actual).toEqual(expected);
+});

@@ -4,7 +4,7 @@ Shared, non-destructive SVG document editor for Lostune. Phase 2 of the approved
 
 ## Development and validation
 
-Run `node --test core.test.mjs` for document and geometry tests. Serve the repository with `python3 -m http.server 4173` and install Playwright (`npm install --no-save @playwright/test@1.51.1`, `npx playwright install chromium`); copy `tests/smoke.cjs` to `tests/smoke.spec.cjs` and run `npx playwright test tests/smoke.spec.cjs --workers=1`.
+Run `node --test core.test.mjs` for document and geometry tests. Serve the repository with `python3 -m http.server 4173` and install Playwright (`npm install --no-save @playwright/test@1.51.1`, `npx playwright install chromium`); run `npm run test:browser`.
 
 GitHub Actions validates the checked-out application and the matching GitHub Pages deployment. Older push validations are cancelled; manual runs use a separate concurrency group.
 

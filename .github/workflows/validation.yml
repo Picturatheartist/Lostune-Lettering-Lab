@@ -76,8 +76,7 @@ jobs:
           python3 -m http.server 4173 &
           for i in {1..30}; do curl -fsS http://localhost:4173/ >/dev/null && break; sleep 1; done
           curl -fsS http://localhost:4173/ >/dev/null
-          cp tests/smoke.cjs tests/smoke.spec.cjs
-          npx playwright test tests/smoke.spec.cjs --workers=1
+          npm run test:browser
   compiled:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -139,8 +138,7 @@ jobs:
           exit 1
       - name: Test deployed application
         run: |
-          cp tests/smoke.cjs tests/smoke.spec.cjs
-          npx playwright test tests/smoke.spec.cjs --workers=1
+          npm run test:browser
       - name: Verify deployment did not change during tests
         shell: bash
         run: |

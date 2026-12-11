@@ -20,7 +20,18 @@ function emblemShape(o){
  const metals=[['#F2B58B','#B4774B','#99552F'],['#F1F5F9','#A4B0BE','#65717D'],['#FFF0B5','#C9A363','#99703A']],metal=metals[Math.max(0,Math.min(2,Math.round(v.tier)-1))],rb=v.domain==='Rhythm Bonus';
  const outline=(fill,stroke,sw,offset=0)=>{let attrs={fill,stroke,'stroke-width':sw,'stroke-linejoin':'round',transform:'translate(0 '+offset+')'};if(v.silhouette==='Circle'||rb)return el('circle',{...attrs,r:43});if(v.silhouette==='Free')return el('path',{...attrs,d:'M-36 -23 Q-20 -48 4 -39 Q35 -50 43 -16 L36 27 Q14 48 -12 39 Q-46 38 -42 5Z'});let n=({Star:5,Radial:12,Triangle:3,Diamond:4,Square:4,Hexagon:6,Octagon:8})[v.silhouette]||6,star=['Star','Radial'].includes(v.silhouette),count=n*(star?2:1),angle=v.silhouette==='Square'?Math.PI/4:-Math.PI/2;return el('polygon',{...attrs,points:Array.from({length:count},(_,i)=>{let a=angle+i*Math.PI*2/count,r=star&&i%2?32:43;return Math.cos(a)*r+','+Math.sin(a)*r}).join(' ')})};
  if(rb){g.append(outline('#24213B','#5D4ACF',3));for(let i=0;i<2;i++)g.append(el('ellipse',{rx:48,ry:25,fill:'none',stroke:i?'#FFD84A':'#A05BE8','stroke-width':4,transform:'rotate('+(i?45:-45)+')'}))}
- else{g.append(outline(metal[2],metal[2],v.metalWidth,v.relief));g.append(outline(v.fill,metal[1],v.metalWidth));g.append(outline('none',metal[0],Math.max(.5,v.metalWidth*.28)));g.append(el('path',{d:'M-28 -22 Q-12 -39 8 -35',fill:'none',stroke:metal[0],'stroke-width':2.5,'stroke-linecap':'round',opacity:Math.min(1,v.shine/50)}))}
+ else{
+ const defs=el('defs'),uid='enamel-'+(++clipCounter);g.append(defs);
+ const gradient=(name,stops)=>{const id=uid+'-'+name,n=el('linearGradient',{id,x1:'12%',y1:'0%',x2:'88%',y2:'100%'});for(const [offset,color,opacity=1] of stops)n.append(el('stop',{offset,'stop-color':color,'stop-opacity':opacity}));defs.append(n);return 'url(#'+id+')'};
+ const rim=gradient('rim',[['0%',metal[2]],['18%',metal[0]],['38%',metal[1]],['52%',metal[2]],['72%',metal[0]],['100%',metal[2]]]);
+ const enamel=gradient('face',[['0%',tone(v.fill,2)],['42%',v.fill],['100%',tone(v.fill,6)]]);
+ const gloss=gradient('gloss',[['0%','#FFFFFF',Math.min(.45,v.shine/100)],['42%','#FFFFFF',.04],['65%','#FFFFFF',0],['100%','#FFFFFF',0]]);
+ g.append(outline(metal[2],metal[2],v.metalWidth,v.relief));
+ g.append(outline(enamel,rim,v.metalWidth));
+ g.append(outline(gloss,'none',0));
+ g.append(outline('none',metal[2],.65));
+ g.append(outline('none',rim,Math.max(.5,v.metalWidth*.24)));
+ }
  const sym=detailedShape({...o,type:'icon',symbol:v.symbol,w:v.symbolScale,h:v.symbolScale,fill:v.symbolColor,stroke:rb?'#5D4ACF':metal[1],outline:2});sym.setAttribute('transform','rotate('+v.symbolRotation+')');g.append(sym);
  if(v.modifier!=='None'){let m=el('g',{transform:'translate(30 30) scale('+v.modifierScale/25+')'});m.append(el('circle',{r:12,fill:'#24213B',stroke:rb?'#FFD84A':metal[0],'stroke-width':2}));m.append(el('text',{'font-size':18,'font-weight':900,fill:'#FAF9FF','text-anchor':'middle','dominant-baseline':'central'},({Increase:'+',Reduction:'−',Recovery:'↶',Duplication:'×2',Reflect:'↩',Protection:'●'})[v.modifier]||'+'));g.append(m)}
  return root

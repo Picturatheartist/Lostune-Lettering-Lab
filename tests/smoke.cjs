@@ -121,6 +121,21 @@ test('quota failure reports successful IndexedDB fallback',async({page})=>{
  await page.goto(process.env.DESIGN_LAB_URL || 'http://localhost:4173');
  await expect(page.locator('#status')).toHaveText('Saved locally and backed up');
  await page.evaluate(()=>{const original=Storage.prototype.setItem;Storage.prototype.setItem=function(key,value){if(key==='lostune-project-index')throw new DOMException('Quota exceeded','QuotaExceededError');return original.call(this,key,value)}});
- await page.locator('#save').click();
+ const count=await page.locator('#stage g[data-id]').count();
+ await page.locator('#add').click();
  await expect(page.locator('#status')).toHaveText('Saved to IndexedDB only');
+ await page.reload();
+ await expect(page.locator('#stage g[data-id]')).toHaveCount(count+1);
 });
+
+ test('simultaneous storage failures report unsaved changes',async({page})=>{
+ await page.goto(process.env.DESIGN_LAB_URL || 'http://localhost:4173');
+ await expect(page.locator('#status')).toHaveText('Saved locally and backed up');
+ await page.evaluate(()=>{Storage.prototype.setItem=function(){throw new DOMException('Quota exceeded','QuotaExceededError')};IDBObjectStore.prototype.put=function(){this.transaction.abort();throw new DOMException('Write failed','QuotaExceededError')}});
+ const count=await page.locator('#stage g[data-id]').count();
+ await page.locator('#add').click();
+ await expect(page.locator('#status')).toHaveText('Project not saved — export a copy');
+ await expect(page.locator('#stage g[data-id]')).toHaveCount(count+1);
+ const pending=page.waitForEvent('download');await page.locator('#savePackage').click();
+ expect((await pending).suggestedFilename()).toMatch(/\.lostune\.json$/);
+ });

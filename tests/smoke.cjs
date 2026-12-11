@@ -18,3 +18,22 @@ test('editor modules, history, projects and export',async({page})=>{
  const download=page.waitForEvent('download');await page.locator('#savePackage').click();expect((await download).suggestedFilename()).toMatch(/\.lostune\.json$/);
  expect(errors).toEqual([]);
 });
+
+test('package roundtrip and invalid import',async({page})=>{
+ await page.goto('http://localhost:4173');
+ await expect(page.locator('#tabs button')).toHaveCount(10);
+ const count=await page.locator('#stage g[data-id]').count();
+ expect(count).toBeGreaterThan(0);
+ const pending=page.waitForEvent('download');
+ await page.locator('#savePackage').click();
+ const download=await pending;
+ const path=await download.path();
+ const fs=require('node:fs');
+ const original=JSON.parse(fs.readFileSync(path,'utf8'));
+ await page.locator('#add').click();
+ await page.locator('#file').setInputFiles({name:'roundtrip.lostune.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(original))});
+ await expect(page.locator('#stage g[data-id]')).toHaveCount(count);
+ await page.locator('#file').setInputFiles({name:'invalid.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({schemaVersion:'0.1.0',objects:[{id:'broken'}]}))});
+ await expect(page.locator('#status')).toContainText('Invalid');
+ await expect(page.locator('#stage g[data-id]')).toHaveCount(count);
+});

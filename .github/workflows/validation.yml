@@ -17,7 +17,7 @@ jobs:
       - run: node --check editor.mjs
       - run: node --test core.test.mjs
   browser:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -27,4 +27,6 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - run: |
           python3 -m http.server 4173 &
-          npx playwright test tests/smoke.cjs --workers=1
+          for i in {1..30}; do curl -fsS http://localhost:4173/ >/dev/null && break; sleep 1; done
+          cp tests/smoke.cjs tests/smoke.spec.cjs
+          npx playwright test tests/smoke.spec.cjs --workers=1

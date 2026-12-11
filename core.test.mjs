@@ -4,3 +4,8 @@ const d={schemaVersion:'0.1.0',objects:[o]};
 test('round trip',()=>assert.deepEqual(unpack(pack(d,'test')),d));
 test('reject duplicate ids and invalid dimensions',()=>{assert.equal(valid({...d,objects:[o,o]}),false);assert.equal(valid({...d,objects:[{...o,w:-1}]}),false)});
 test('master inheritance and overrides',()=>{const m={...d,masters:[{id:'m',properties:{...o,fill:'#FFD84A',x:99}}]};let i={...o,masterId:'m',overrides:{stroke:'#5D4ACF'}};assert.equal(resolve(m,i).fill,'#FFD84A');assert.equal(resolve(m,i).x,1);assert.equal(resolve(m,i).stroke,'#5D4ACF')});
+
+test('reject dangling and duplicate masters',()=>{const m={id:'m',properties:o};assert.equal(valid({...d,objects:[{...o,masterId:'missing'}]}),false);assert.equal(valid({...d,masters:[m,m]}),false)});
+test('reject invalid effective properties',()=>{const m={id:'m',properties:o};assert.equal(valid({...d,masters:[m],objects:[{...o,masterId:'m',overrides:{w:-1}}]}),false)});
+test('preserve local identity despite legacy overrides',()=>{const i={...o,masterId:'m',overrides:{id:'other',x:99,name:'other',fill:'#FFD84A'}};const v=resolve({...d,masters:[{id:'m',properties:o}]},i);assert.equal(v.id,o.id);assert.equal(v.x,o.x);assert.equal(v.name,o.name);assert.equal(v.fill,'#FFD84A')});
+test('reject malformed overrides and masters',()=>{assert.equal(valid({...d,masters:[{id:'m',properties:{}}]}),false);assert.equal(valid({...d,objects:[{...o,overrides:[]}]}),false)});

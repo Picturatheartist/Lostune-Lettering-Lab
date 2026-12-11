@@ -202,3 +202,25 @@ test('emblem gradients are isolated and deterministic across renders',async({pag
  const refs=await page.locator('#stage').evaluate(s=>[...s.querySelectorAll('[fill],[stroke],[clip-path]')].flatMap(n=>['fill','stroke','clip-path'].map(k=>n.getAttribute(k)||'')).filter(v=>v.startsWith('url(#')).every(v=>[...s.querySelectorAll('[id]')].some(n=>n.id===v.slice(5,-1))));
  expect(refs).toBe(true);
 });
+
+test('component labels fit the available width and avoid track overlap',async({page})=>{
+ await page.goto(process.env.DESIGN_LAB_URL || 'http://localhost:4173');
+ await page.locator('#tabs button').filter({hasText:'Interface'}).click();
+ const stage=page.locator('#stage');
+ await stage.locator('g[data-id]').last().click();
+ const prop=name=>page.locator('#props label').filter({hasText:new RegExp('^'+name)}).locator('input,select');
+ await prop('component').selectOption('Gauge');
+ await prop('text').fill('A very long descriptive gauge label');
+ await prop('text').press('Tab');
+ await page.evaluate(()=>document.fonts.ready);
+ const result=await stage.locator('g[data-id]').last().evaluate(g=>{
+ const label=g.querySelector('text'),b=label.getBBox(),w=Number(g.querySelector('rect[width]').getAttribute('width'));return {y:Number(label.getAttribute('y')),size:Number(label.getAttribute('font-size')),width:b.width,surface:w};
+ });
+ expect(result.y).toBeLessThan(0);
+ expect(result.size).toBeGreaterThan(0);
+ expect(result.width).toBeLessThanOrEqual(result.surface);
+ await prop('component').selectOption('Tabs');
+ await prop('text').fill('General|Audio|Video');
+ await prop('text').press('Tab');
+ await expect(stage.locator('g[data-id]').last().locator('text')).toHaveCount(3);
+});

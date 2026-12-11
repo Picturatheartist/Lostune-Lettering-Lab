@@ -37,3 +37,19 @@ test('package roundtrip and invalid import',async({page})=>{
  await expect(page.locator('#status')).toContainText('Invalid');
  await expect(page.locator('#stage g[data-id]')).toHaveCount(count);
 });
+
+test('recover newer active project from IndexedDB',async({page})=>{
+ await page.goto('http://localhost:4173');
+ await expect.poll(()=>page.evaluate(()=>!!localStorage.getItem('lostune-project-index'))).toBe(true);
+ const expected=await page.evaluate(async()=>{
+  const index=JSON.parse(localStorage.getItem('lostune-project-index'));
+  const p=index.projectList.find(x=>x.id===index.activeProject);
+  p.document.objects.push({...p.document.objects[0],id:crypto.randomUUID(),name:'Recovered object'});
+  p.updated=Date.now()+60000;
+  const db=await new Promise((resolve,reject)=>{const r=indexedDB.open('LostuneDesignLab',1);r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)});
+  await new Promise((resolve,reject)=>{const tx=db.transaction('projects','readwrite');tx.objectStore('projects').put(p);tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error)});
+  db.close();return p.document.objects.length;
+ });
+ await page.reload();
+ await expect(page.locator('#stage g[data-id]')).toHaveCount(expected);
+});

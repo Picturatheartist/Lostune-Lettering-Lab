@@ -118,3 +118,40 @@ test('workspace fitting protects central canvas while keeping preferred sizes',(
  assert.ok(Object.values(workspaceLayout(resized,1280).widths).reduce((a,b)=>a+b,0)+18+340<=1280);
  assert.equal(workspaceLayout(normalizeWorkspace(),390).wide,false);
 });
+
+import {DEFAULT_BOARD,artboardsOf,boardOf,boardObjects,boardMotion,setBoardMotion,addArtboard,deleteArtboard,duplicateArtboard,replaceBoardObjects,reorderBoardSelection} from './core.mjs';
+test('legacy documents gain independent artboards without rewriting existing objects',()=>{
+ assert.deepEqual(artboardsOf(d),[{id:DEFAULT_BOARD,name:'Artboard 1'}]);
+ const next=addArtboard(d,'board2','Second');
+ assert.equal(valid(next),true);assert.deepEqual(next.objects,d.objects);assert.equal(d.artboards,undefined);
+ const second=replaceBoardObjects(next,'board2',[{...o,id:'b'}]);
+ assert.equal(valid(second),true);assert.deepEqual(boardObjects(second,DEFAULT_BOARD),d.objects);
+ assert.equal(boardOf(second.objects[1]),'board2');
+ assert.deepEqual(boardObjects(deleteArtboard(second,'board2'),DEFAULT_BOARD),d.objects);
+ assert.equal(deleteArtboard(d,DEFAULT_BOARD),null);
+});
+test('artboard duplication retains shared masters and clones groups, geometry and motion',()=>{
+ const original={...d,objects:[{...o,groupId:'g',masterId:'m',overrides:{}},{...o,id:'b',groupId:'g'}],groups:[{id:'g',name:'Pair'}],masters:[{id:'m',properties:o}],motion:{name:'Impact Pop',duration:2}};
+ let i=0;const next=duplicateArtboard(original,DEFAULT_BOARD,'second','Copy',()=> 'copy'+ ++i);
+ assert.equal(valid(next),true);assert.equal(next.groups.length,2);assert.deepEqual(next.masters,original.masters);
+ assert.deepEqual(boardObjects(next,'second').map(o=>o.x),original.objects.map(o=>o.x));
+ assert.equal(boardObjects(next,'second')[0].masterId,'m');
+ assert.notEqual(boardObjects(next,'second')[0].groupId,'g');
+ assert.deepEqual(boardMotion(next,'second'),original.motion);
+ setBoardMotion(next,'second',{duration:3});assert.equal(boardMotion(next,DEFAULT_BOARD).duration,2);
+ assert.equal(valid(deleteArtboard(next,DEFAULT_BOARD)),true);
+});
+test('reject missing artboards, duplicates and cross-artboard group membership',()=>{
+ const next=addArtboard(d,'other','Other');
+ assert.equal(valid({...next,objects:[{...o,artboardId:'missing'}]}),false);
+ assert.equal(valid({...next,artboards:[...next.artboards,next.artboards[0]]}),false);
+ assert.equal(valid({...next,objects:[{...o,groupId:'g'},{...o,id:'b',artboardId:'other',groupId:'g'}],groups:[{id:'g',name:'Invalid'}]}),false);
+ assert.equal(valid({...d,artboards:null}),false);
+});
+test('reordering and template replacement are confined to the current artboard',()=>{
+ const next={...addArtboard(d,'other','Other'),objects:[{...o,id:'a'},{...o,id:'b',artboardId:'other'},{...o,id:'c'}]};
+ assert.deepEqual(reorderBoardSelection(next,DEFAULT_BOARD,['a'],1).map(o=>o.id),['c','b','a']);
+ const replaced=replaceBoardObjects(next,DEFAULT_BOARD,[{...o,id:'new'}]);
+ assert.deepEqual(boardObjects(replaced,'other'),[next.objects[1]]);
+ assert.deepEqual(boardObjects(replaced,DEFAULT_BOARD).map(o=>o.id),['new']);
+});

@@ -531,3 +531,56 @@ test('visibility changes on linked layers remain local overrides',async({page})=
  await expect(page.locator('#stage g[data-id="'+before.objects.at(-2).id+'"]')).toBeVisible();
  await page.locator('#undo').click();expect(await read()).toEqual(before);
 });
+
+test('artboards isolate edits, layers, motion and active SVG exports',async({page})=>{
+ await page.goto(process.env.DESIGN_LAB_URL || 'http://localhost:4173');
+ await expect(page.locator('#status')).toHaveText('Saved locally and backed up');
+ const read=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('lostune-design-core'))),stage=page.locator('#stage'),original=await read();
+ page.once('dialog',d=>d.accept('Second scene'));await page.locator('#addArtboard').click();
+ await expect(stage.locator('g[data-id]')).toHaveCount(0);
+ const second=await page.locator('#artboards').inputValue();
+ await page.locator('#add').click();await expect(stage.locator('g[data-id]')).toHaveCount(1);
+ const obj=(await read()).objects.at(-1);expect(obj.artboardId).toBe(second);
+ await page.locator('#duration').fill('2.5');await page.locator('#duration').press('Tab');
+ await expect(page.locator('#artboards option')).toHaveCount(2);
+ const download=page.waitForEvent('download');await page.locator('#svgExport').click();
+ const svg=require('node:fs').readFileSync(await (await download).path(),'utf8');
+ expect(svg).toContain(obj.id);expect(svg).not.toContain(original.objects[0].id);
+ await page.locator('#artboards').selectOption('default');
+ await expect(stage.locator('g[data-id]')).toHaveCount(original.objects.length);
+ await expect(page.locator('#duration')).toHaveValue('1.5');
+ await page.locator('#artboards').selectOption(second);await expect(page.locator('#duration')).toHaveValue('2.5');
+ await page.reload();await expect(page.locator('#artboards option')).toHaveCount(2);
+ await page.locator('#artboards').selectOption(second);await expect(stage.locator('g[data-id]')).toHaveCount(1);
+});
+test('duplicate and delete artboards preserve groups and are undoable',async({page})=>{
+ await page.goto(process.env.DESIGN_LAB_URL || 'http://localhost:4173');
+ await expect(page.locator('#status')).toHaveText('Saved locally and backed up');
+ const read=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('lostune-design-core'))),layers=page.locator('#layers button');
+ await layers.first().click();await layers.nth(1).click({modifiers:['Shift']});
+ page.once('dialog',d=>d.accept('Pair'));await page.locator('#group').click();
+ const original=await read();
+ page.once('dialog',d=>d.accept('Alternate'));await page.locator('#duplicateArtboard').click();
+ const copied=await read(),board=await page.locator('#artboards').inputValue();
+ expect(copied.objects.length).toBe(original.objects.length*2);expect(copied.groups.length).toBe(2);
+ expect(copied.objects.filter(o=>o.artboardId===board).map(o=>o.x)).toEqual(original.objects.map(o=>o.x));
+ await expect(page.locator('#groupTree button')).toHaveCount(1);
+ page.once('dialog',d=>d.accept());await page.locator('#deleteArtboard').click();await expect(page.locator('#artboards option')).toHaveCount(1);
+ await page.locator('#undo').click();expect(await read()).toEqual(copied);
+ await page.locator('#undo').click();expect(await read()).toEqual(original);
+});
+test('templates and shared master instances do not replace other artboards',async({page})=>{
+ await page.goto(process.env.DESIGN_LAB_URL || 'http://localhost:4173');
+ await expect(page.locator('#status')).toHaveText('Saved locally and backed up');
+ const read=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('lostune-design-core')));
+ page.once('dialog',d=>d.accept('Shared button'));await page.locator('#master').click();
+ const original=await read(),master=original.masters[0].id;
+ page.once('dialog',d=>d.accept('Template board'));await page.locator('#addArtboard').click();
+ const board=await page.locator('#artboards').inputValue();
+ await page.locator('#tabs button').filter({hasText:'Geometry'}).click();await page.locator('#cards button').first().click();
+ let next=await read();expect(next.objects.filter(o=>!o.artboardId)).toEqual(original.objects);
+ await page.locator('#masters').selectOption(master);await page.locator('#instance').click();
+ next=await read();expect(next.objects.at(-1).masterId).toBe(master);expect(next.objects.at(-1).artboardId).toBe(board);
+ expect(next.masters).toEqual(original.masters);
+ await page.locator('#artboards').selectOption('default');await expect(page.locator('#stage g[data-id]')).toHaveCount(original.objects.length);
+});

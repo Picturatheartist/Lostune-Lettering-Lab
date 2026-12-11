@@ -1,5 +1,5 @@
 export const TYPES=['rectangle','circle','star','text','button','pattern','icon','emblem'];
-const local=new Set(['id','name','x','y','masterId','overrides','groupId']);
+const local=new Set(['id','name','x','y','masterId','overrides','groupId','artboardId']);
 const record=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
 const safe=v=>record(v)&&!Object.keys(v).some(k=>['__proto__','constructor','prototype'].includes(k));
 const id=v=>typeof v==='string'&&v.length>0;
@@ -11,8 +11,8 @@ function objectValid(o){return safe(o)&&id(o.id)&&TYPES.includes(o.type)&&['x','
  &&optional(o,['outerColor','shadowColor','symbolColor'],color)
  &&optional(o,['spacing','tracking','glyphRotation','glyphScale','curve','skew','weight','outerOutline','radius','progress','tier','metalWidth','relief','symbolScale','symbolRotation','modifierScale','shine'],Number.isFinite)}
 const motionValid=m=>safe(m)&&optional(m,['name'],v=>typeof v==='string')&&optional(m,['duration'],v=>Number.isFinite(v)&&v>0)&&optional(m,['intensity','stagger'],v=>Number.isFinite(v)&&v>=0)&&optional(m,['loop'],v=>typeof v==='boolean');
-export function resolve(d,o){const m=d.masters?.find(m=>m.id===o.masterId);if(!m)return o;const overrides=Object.fromEntries(Object.entries(o.overrides||{}).filter(([k])=>!local.has(k)));return {...o,...m.properties,...overrides,id:o.id,name:o.name,x:o.x,y:o.y,masterId:o.masterId,overrides:o.overrides,groupId:o.groupId}}
-export function valid(d){if(!safe(d)||d.schemaVersion!=='0.1.0'||!Array.isArray(d.objects)||d.objects.length>2000||!validGroups(d)||(d.motion!==undefined&&!motionValid(d.motion)))return false;const masters=d.masters??[];if(!Array.isArray(masters)||!masters.every(m=>safe(m)&&id(m.id)&&objectValid(m.properties)&&!m.properties.masterId&&!m.properties.overrides&&m.properties.groupId===undefined)||new Set(masters.map(m=>m.id)).size!==masters.length)return false;const ids=new Set(masters.map(m=>m.id));return d.objects.every(o=>objectValid(o)&&(!o.masterId||ids.has(o.masterId))&&(o.overrides===undefined||safe(o.overrides))&&objectValid(resolve(d,o)))&&new Set(d.objects.map(o=>o.id)).size===d.objects.length}
+export function resolve(d,o){const m=d.masters?.find(m=>m.id===o.masterId);if(!m)return o;const overrides=Object.fromEntries(Object.entries(o.overrides||{}).filter(([k])=>!local.has(k)));return {...o,...m.properties,...overrides,id:o.id,name:o.name,x:o.x,y:o.y,masterId:o.masterId,overrides:o.overrides,groupId:o.groupId,artboardId:o.artboardId}}
+export function valid(d){if(!safe(d)||d.schemaVersion!=='0.1.0'||!Array.isArray(d.objects)||d.objects.length>2000||!validGroups(d)||!validArtboards(d)||(d.motion!==undefined&&!motionValid(d.motion)))return false;const masters=d.masters??[];if(!Array.isArray(masters)||!masters.every(m=>safe(m)&&id(m.id)&&objectValid(m.properties)&&!m.properties.masterId&&!m.properties.overrides&&m.properties.groupId===undefined&&m.properties.artboardId===undefined)||new Set(masters.map(m=>m.id)).size!==masters.length)return false;const ids=new Set(masters.map(m=>m.id));return d.objects.every(o=>objectValid(o)&&(!o.masterId||ids.has(o.masterId))&&(o.overrides===undefined||safe(o.overrides))&&objectValid(resolve(d,o)))&&new Set(d.objects.map(o=>o.id)).size===d.objects.length}
 export function pack(d,name){if(!valid(d))throw Error('Invalid document');return {format:'lostune-project',version:1,name,document:d}}
 export function unpack(d){if(d?.format!==undefined&&(d.format!=='lostune-project'||d.version!==1))throw Error('Invalid or unsupported document');const v=d?.format==='lostune-project'?d.document:d;if(!valid(v))throw Error('Invalid or unsupported document');return v}
 
@@ -176,4 +176,55 @@ export function resizeWorkspace(value,viewportWidth,key,requested){
  // Freeze other panels at their current effective widths during the explicit resize.
  for(const k of others)prefs[k].width=layout.widths[k];
  return prefs;
+}
+
+
+// Independent compositions share the document's reusable masters. Legacy files
+// have one implicit board and retain their original serialization until edited.
+export const DEFAULT_BOARD='default';
+export function artboardsOf(d){return d.artboards??[{id:DEFAULT_BOARD,name:'Artboard 1'}]}
+export function boardOf(o){return o.artboardId??DEFAULT_BOARD}
+export function boardObjects(d,board){return d.objects.filter(o=>boardOf(o)===board)}
+export function boardMotion(d,board){return board===DEFAULT_BOARD?d.motion:artboardsOf(d).find(b=>b.id===board)?.motion}
+export function setBoardMotion(d,board,motion){
+ if(board===DEFAULT_BOARD)d.motion=motion;
+ else{const b=artboardsOf(d).find(b=>b.id===board);if(b)b.motion=motion}
+}
+export function validArtboards(d){
+ const boards=artboardsOf(d);
+ if(d.artboards===null||!Array.isArray(boards)||!boards.length||boards.length>100||!boards.every(b=>safe(b)&&id(b.id)&&typeof b.name==='string'&&b.name.trim().length>0&&(b.motion===undefined||(b.id!==DEFAULT_BOARD&&motionValid(b.motion)))))return false;
+ const ids=new Set(boards.map(b=>b.id));
+ if(ids.size!==boards.length||d.objects.some(o=>!optional(o,['artboardId'],id)||!ids.has(boardOf(o))))return false;
+ if(d.motion!==undefined&&!ids.has(DEFAULT_BOARD))return false;
+ const groupBoards=new Map();
+ for(const o of d.objects){let gid=o.groupId;while(gid){const b=boardOf(o);if(groupBoards.has(gid)&&groupBoards.get(gid)!==b)return false;groupBoards.set(gid,b);gid=d.groups?.find(g=>g.id===gid)?.parentId}}
+ return true;
+}
+export function addArtboard(d,newId,name){
+ if(!id(newId)||!name?.trim()||artboardsOf(d).length>=100||artboardsOf(d).some(b=>b.id===newId))return null;
+ return {...d,artboards:[...artboardsOf(d),{id:newId,name:name.trim()}]};
+}
+export function deleteArtboard(d,board){
+ const boards=artboardsOf(d);if(boards.length<=1||!boards.some(b=>b.id===board))return null;
+ const next={...d,artboards:boards.filter(b=>b.id!==board),objects:d.objects.filter(o=>boardOf(o)!==board)};
+ if(board===DEFAULT_BOARD)delete next.motion;
+ return pruneGroups(next);
+}
+export function duplicateArtboard(d,board,newId,name,newObjectId){
+ if(!artboardsOf(d).some(b=>b.id===board))return null;
+ const added=addArtboard(d,newId,name);if(!added)return null;
+ const originals=boardObjects(d,board);if(d.objects.length+originals.length>2000)return null;
+ const copy=duplicateGrouped(added,originals.map(o=>o.id),newObjectId,0),ids=new Set(copy.ids);
+ const next={...copy.document,objects:copy.document.objects.map(o=>ids.has(o.id)?{...o,artboardId:newId}:o)};
+ const m=boardMotion(d,board);if(m)next.artboards=next.artboards.map(b=>b.id===newId?{...b,motion:JSON.parse(JSON.stringify(m))}:b);
+ return next;
+}
+export function replaceBoardObjects(d,board,objects){
+ const retained=d.objects.filter(o=>boardOf(o)!==board);
+ const placed=objects.map(o=>board===DEFAULT_BOARD?o:{...o,artboardId:board});
+ return pruneGroups({...d,objects:[...retained,...placed]});
+}
+export function reorderBoardSelection(d,board,ids,direction){
+ const reordered=reorderSelection(boardObjects(d,board),ids,direction);let i=0;
+ return d.objects.map(o=>boardOf(o)===board?reordered[i++]:o);
 }

@@ -40,3 +40,7 @@ Save the selection as a named, editable project asset. Complete selected groups 
 ### 0.18 — Build migration foundation
 
 The static editor and Pages deployment remain authoritative during the migration. Use Node 22, `npm install`, `npm run dev`, and `npm run build` to build both the editor and legacy lettering entry points. `npm run preview -- --port 4173` serves the production build; set `DESIGN_LAB_URL=http://localhost:4173/` for `npm run test:browser`. CI runs the existing browser suite against the compiled output in addition to the unchanged static and public checks. Initial TypeScript document contracts are additive; runtime validation and serialization remain unchanged. React migration is not yet implemented. Dependency versions are pinned directly; a generated lockfile is still required before switching deployment to the build output.
+
+### Document engine migration (increment 1)
+
+Artboard queries and motion access now live in a shared, TypeScript-checked ES module. Existing imports through `core.mjs` remain compatible, with no schema or serialization change. The public validation compares the new runtime module as well as the existing entry points. TypeScript contracts now describe optional artboards, groups, masters, motion and saved assets. Runtime validation remains in the legacy core; further extraction is gated on CI.

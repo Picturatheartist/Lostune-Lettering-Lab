@@ -14,5 +14,19 @@ export interface GraphicObject {
 export interface DesignDocument {
   schemaVersion: '0.1.0'; objects: GraphicObject[];
   width?: number; height?: number;
+  groups?: GraphicGroup[];
+  artboards?: Artboard[];
+  motion?: MotionSettings;
+  masters?: ComponentMaster[];
+  assets?: SavedAsset[];
   [property: string]: unknown;
 }
+
+export interface MotionSettings {
+  name?: string; duration?: number; intensity?: number; stagger?: number; loop?: boolean;
+  [property: string]: unknown;
+}
+export interface Artboard { id: string; name: string; motion?: MotionSettings; }
+export interface GraphicGroup { id: string; name: string; parentId?: string; }
+export interface ComponentMaster { id: string; properties: GraphicObject; [property: string]: unknown; }
+export interface SavedAsset { id: string; name: string; objects: GraphicObject[]; groups: GraphicGroup[]; }

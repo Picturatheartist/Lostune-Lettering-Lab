@@ -1,3 +1,5 @@
+import {DEFAULT_BOARD,artboardsOf,boardOf,boardObjects,boardMotion} from './src/core/document/artboards.mjs';
+export {DEFAULT_BOARD,artboardsOf,boardOf,boardObjects,boardMotion,setBoardMotion} from './src/core/document/artboards.mjs';
 export const TYPES=['rectangle','circle','star','text','button','pattern','icon','emblem'];
 const local=new Set(['id','name','x','y','masterId','overrides','groupId','artboardId','locked']);
 const record=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
@@ -181,15 +183,6 @@ export function resizeWorkspace(value,viewportWidth,key,requested){
 
 // Independent compositions share the document's reusable masters. Legacy files
 // have one implicit board and retain their original serialization until edited.
-export const DEFAULT_BOARD='default';
-export function artboardsOf(d){return d.artboards??[{id:DEFAULT_BOARD,name:'Artboard 1'}]}
-export function boardOf(o){return o.artboardId??DEFAULT_BOARD}
-export function boardObjects(d,board){return d.objects.filter(o=>boardOf(o)===board)}
-export function boardMotion(d,board){return board===DEFAULT_BOARD?d.motion:artboardsOf(d).find(b=>b.id===board)?.motion}
-export function setBoardMotion(d,board,motion){
- if(board===DEFAULT_BOARD)d.motion=motion;
- else{const b=artboardsOf(d).find(b=>b.id===board);if(b)b.motion=motion}
-}
 export function validArtboards(d){
  const boards=artboardsOf(d);
  if(d.artboards===null||!Array.isArray(boards)||!boards.length||boards.length>100||!boards.every(b=>safe(b)&&id(b.id)&&typeof b.name==='string'&&b.name.trim().length>0&&(b.motion===undefined||(b.id!==DEFAULT_BOARD&&motionValid(b.motion)))))return false;

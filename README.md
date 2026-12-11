@@ -44,3 +44,7 @@ The static editor and Pages deployment remain authoritative during the migration
 ### Document engine migration (increment 1)
 
 Artboard queries and motion access now live in a shared, TypeScript-checked ES module. Existing imports through `core.mjs` remain compatible, with no schema or serialization change. The public validation compares the new runtime module as well as the existing entry points. TypeScript contracts now describe optional artboards, groups, masters, motion and saved assets. Runtime validation remains in the legacy core; further extraction is gated on CI.
+
+### Document engine migration (increment 2)
+
+Instance resolution and selection lock queries now live in a TypeScript-checked module. The legacy core re-exports both functions. Regression coverage verifies facade identity, local metadata precedence, lock selection and non-mutation. Public validation also checks the new runtime dependency.

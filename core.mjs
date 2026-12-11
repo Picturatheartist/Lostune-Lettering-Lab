@@ -1,7 +1,8 @@
+import {resolve} from './src/core/document/instances.mjs';
+export {resolve,selectionLocked} from './src/core/document/instances.mjs';
 import {DEFAULT_BOARD,artboardsOf,boardOf,boardObjects,boardMotion} from './src/core/document/artboards.mjs';
 export {DEFAULT_BOARD,artboardsOf,boardOf,boardObjects,boardMotion,setBoardMotion} from './src/core/document/artboards.mjs';
 export const TYPES=['rectangle','circle','star','text','button','pattern','icon','emblem'];
-const local=new Set(['id','name','x','y','masterId','overrides','groupId','artboardId','locked']);
 const record=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
 const safe=v=>record(v)&&!Object.keys(v).some(k=>['__proto__','constructor','prototype'].includes(k));
 const id=v=>typeof v==='string'&&v.length>0;
@@ -13,7 +14,6 @@ function objectValid(o){return safe(o)&&id(o.id)&&TYPES.includes(o.type)&&['x','
  &&optional(o,['outerColor','shadowColor','symbolColor'],color)
  &&optional(o,['spacing','tracking','glyphRotation','glyphScale','curve','skew','weight','outerOutline','radius','progress','tier','metalWidth','relief','symbolScale','symbolRotation','modifierScale','shine'],Number.isFinite)}
 const motionValid=m=>safe(m)&&optional(m,['name'],v=>typeof v==='string')&&optional(m,['duration'],v=>Number.isFinite(v)&&v>0)&&optional(m,['intensity','stagger'],v=>Number.isFinite(v)&&v>=0)&&optional(m,['loop'],v=>typeof v==='boolean');
-export function resolve(d,o){const m=d.masters?.find(m=>m.id===o.masterId);if(!m)return o;const overrides=Object.fromEntries(Object.entries(o.overrides||{}).filter(([k])=>!local.has(k)));return {...o,...m.properties,...overrides,id:o.id,name:o.name,x:o.x,y:o.y,masterId:o.masterId,overrides:o.overrides,groupId:o.groupId,artboardId:o.artboardId,locked:o.locked}}
 export function valid(d){if(!safe(d)||d.schemaVersion!=='0.1.0'||!Array.isArray(d.objects)||d.objects.length>2000||!validGroups(d)||!validArtboards(d)||!validAssets(d)||(d.motion!==undefined&&!motionValid(d.motion)))return false;const masters=d.masters??[];if(!Array.isArray(masters)||!masters.every(m=>safe(m)&&id(m.id)&&objectValid(m.properties)&&!m.properties.masterId&&!m.properties.overrides&&m.properties.groupId===undefined&&m.properties.artboardId===undefined&&m.properties.locked===undefined)||new Set(masters.map(m=>m.id)).size!==masters.length)return false;const ids=new Set(masters.map(m=>m.id));return d.objects.every(o=>objectValid(o)&&(!o.masterId||ids.has(o.masterId))&&(o.overrides===undefined||safe(o.overrides))&&objectValid(resolve(d,o)))&&new Set(d.objects.map(o=>o.id)).size===d.objects.length}
 export function pack(d,name){if(!valid(d))throw Error('Invalid document');return {format:'lostune-project',version:1,name,document:d}}
 export function unpack(d){if(d?.format!==undefined&&(d.format!=='lostune-project'||d.version!==1))throw Error('Invalid or unsupported document');const v=d?.format==='lostune-project'?d.document:d;if(!valid(v))throw Error('Invalid or unsupported document');return v}
@@ -272,7 +272,4 @@ export function appendBoardObjects(d,board,objects){
  if(!artboardsOf(d).some(b=>b.id===board)||!objects.length||d.objects.length+objects.length>2000)return null;
  const placed=objects.map(raw=>{const o={...raw};delete o.artboardId;if(board!==DEFAULT_BOARD)o.artboardId=board;return o});
  const next={...d,objects:[...d.objects,...placed]};return valid(next)?next:null;
-}
-export function selectionLocked(d,ids){
- const chosen=new Set(ids);return d.objects.some(o=>chosen.has(o.id)&&o.locked===true);
 }

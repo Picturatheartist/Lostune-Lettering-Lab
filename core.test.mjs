@@ -187,3 +187,15 @@ test('layer locks are local, optional and excluded from masters and overrides',(
  assert.equal(selectionLocked(base,[]),false);assert.equal(valid({...d,objects:[{...o,locked:'true'}]}),false);
  assert.equal(valid({...d,masters:[{id:'m',properties:{...o,locked:true}}]}),false);
 });
+
+import {resolve as resolveInstance,selectionLocked as isSelectionLocked} from './src/core/document/instances.mjs';
+test('instance module preserves legacy facade and local placement metadata',()=>{
+ assert.equal(resolveInstance,resolve);
+ const original={...o,masterId:'m',locked:true,groupId:'g',artboardId:'b',overrides:{locked:false,groupId:'other',artboardId:'other',fill:'#FFD84A'}};
+ const document={...d,objects:[original],masters:[{id:'m',properties:{...o,fill:'#5D4ACF'}}]};
+ const before=JSON.stringify(document);
+ const resolved=resolveInstance(document,original);
+ assert.equal(resolved.locked,true);assert.equal(resolved.groupId,'g');assert.equal(resolved.artboardId,'b');assert.equal(resolved.fill,'#FFD84A');
+ assert.equal(isSelectionLocked(document,new Set([original.id])),true);assert.equal(isSelectionLocked(document,[]),false);
+ assert.equal(JSON.stringify(document),before);
+});

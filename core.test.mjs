@@ -51,3 +51,24 @@ test('anchor alignment and distribution are deterministic and non-destructive',(
  assert.deepEqual(alignAnchors(items.slice(0,2),'x','distribute'),[]);
  assert.equal(items[1].x,30);
 });
+
+import {transformSelection,unionBounds,alignBounds,snapDelta} from './core.mjs';
+test('uniform collective scaling uses a shared pivot and preserves relative proportions',()=>{
+ const items=[{id:'a',x:0,y:0,scale:1,rotation:0},{id:'b',x:20,y:10,scale:2,rotation:15}];
+ assert.deepEqual(transformSelection(items,{x:10,y:5},'scale',2),[{id:'a',x:-10,y:-5,scale:2},{id:'b',x:30,y:15,scale:4}]);
+ assert.equal(transformSelection(items,{x:10,y:5},'scale',1000)[1].scale,100);
+ assert.equal(items[0].scale,1);
+});
+test('collective rotation moves anchors and rotates objects by the same angle',()=>{
+ const p=transformSelection([{id:'a',x:10,y:0,scale:1,rotation:30}],{x:0,y:0},'rotate',90)[0];
+ assert.ok(Math.abs(p.x)<1e-9);assert.equal(p.y,10);assert.equal(p.rotation,120);
+});
+test('geometry bounds alignment uses edges rather than object anchors',()=>{
+ const items=[{id:'a',x:20,y:10,bounds:{left:5,right:35,top:0,bottom:20}},{id:'b',x:70,y:20,bounds:{left:60,right:100,top:5,bottom:35}}];
+ assert.deepEqual(unionBounds(items.map(o=>o.bounds)),{left:5,right:100,top:0,bottom:35,cx:52.5,cy:17.5});
+ assert.deepEqual(alignBounds(items,'x','min'),[{id:'a',x:20},{id:'b',x:15}]);
+ assert.deepEqual(alignBounds(items,'y','max'),[{id:'a',y:25},{id:'b',y:20}]);
+});
+test('grid snapping computes a common movement delta from the primary anchor',()=>{
+ assert.equal(snapDelta(23,6,10),7);assert.equal(snapDelta(23,-9,10),-13);assert.equal(snapDelta(23,6,0),6);
+});

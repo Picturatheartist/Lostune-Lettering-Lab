@@ -20,3 +20,6 @@ Wheel or +/− to zoom, F or Fit to reset the viewport. Hold Space and drag, use
 
 ### Multi-selection (0.12)
 Shift/Ctrl/Cmd-click layers or canvas objects to toggle selection; Ctrl/Cmd+A selects all. Drag, nudge, duplicate, delete and layer order apply to the selected objects as one history operation. The collective inspector aligns or distributes object anchors (not visual bounds). Selection is transient and never exported. Group hierarchy and visual-bounds transform handles remain future work.
+
+### Direct transforms (0.13)
+Four corner handles scale uniformly about the combined document-space bounding-box center; the top handle rotates around that same pivot. Shift snaps rotation to 15-degree increments. Grid snapping is optional (10, 20 or 40 document units); Alt temporarily bypasses snapping while dragging. Visible geometry bounds are computed from transformed SVG local bounding boxes; the inspector supports edge and center alignment in addition to anchor alignment. Handles, grid and guides are transient and excluded from exports. Linked instances use local overrides for rotation and scale. A drag is one undoable operation; Escape cancels. Bounds are conservative for rotated geometry and do not include every stroke/filter extent; persistent groups, nonuniform resizing and smart object-to-object guides remain pending.

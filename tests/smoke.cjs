@@ -161,9 +161,29 @@ test('SVG export preserves static artwork geometry and appearance attributes',as
  await page.goto(process.env.DESIGN_LAB_URL || 'http://localhost:4173');
  await page.evaluate(()=>document.fonts.ready);
  await page.locator('#stop').click();
- const expected=await page.locator('#stage').evaluate(s=>{const c=s.cloneNode(true);c.querySelectorAll('[data-selection]').forEach(n=>n.remove());return Array.from(c.children,n=>new XMLSerializer().serializeToString(n))});
+ const expected=await page.locator('#stage').evaluate(s=>{const c=s.cloneNode(true);c.querySelectorAll('[data-selection]').forEach(n=>n.remove());return Array.from(c.querySelectorAll(':scope > g[data-id]'),n=>new XMLSerializer().serializeToString(n))});
  const pending=page.waitForEvent('download');await page.locator('#svgExport').click();
  const svg=require('node:fs').readFileSync(await (await pending).path(),'utf8');
- const actual=await page.evaluate(s=>Array.from(new DOMParser().parseFromString(s,'image/svg+xml').documentElement.children,n=>new XMLSerializer().serializeToString(n)),svg);
+ const actual=await page.evaluate(s=>Array.from(new DOMParser().parseFromString(s,'image/svg+xml').documentElement.querySelectorAll(':scope > g[data-id]'),n=>new XMLSerializer().serializeToString(n)),svg);
  expect(actual).toEqual(expected);
+});
+
+test('font export embeds font resources or explicitly reports retrieval failure',async({page})=>{
+ await page.goto(process.env.DESIGN_LAB_URL || 'http://localhost:4173');
+ await page.locator('#tabs button').filter({hasText:'Typography'}).click();
+ page.once('dialog',d=>d.accept());
+ await page.locator('#cards button').first().click();
+ await page.evaluate(()=>document.fonts.ready);
+ const pending=page.waitForEvent('download',{timeout:20000}).catch(()=>null);
+ await page.locator('#svgExport').click();
+ const download=await pending;
+ if(download){
+ const source=require('node:fs').readFileSync(await download.path(),'utf8');
+ expect(source).toContain('@font-face');
+ expect(source).toMatch(/url\(["']?data:/);
+ expect(source).not.toMatch(/url\(["']?https?:/);
+ }else await expect(page.locator('#status')).toContainText('SVG export failed');
+ await page.route('https://fonts.googleapis.com/**',route=>route.abort());
+ await page.locator('#svgExport').click();
+ await expect(page.locator('#status')).toContainText('SVG export failed');
 });

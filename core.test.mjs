@@ -292,3 +292,11 @@ test('unknown validator inputs fail safely and cyclic board groups terminate',()
  assert.equal(checkUnknownAssets({...d,assets:[null]}),false);
  assert.equal(valid(d),true);
 });
+
+import * as migratedGeometryEngine from './src/core/geometry/selection.mjs';
+import * as migratedLayerEngine from './src/core/document/layers.mjs';
+import * as migratedLegacyFacade from './core.mjs';
+test('geometry and layer modules preserve all legacy facade function identities',()=>{
+ for(const engine of [migratedGeometryEngine,migratedLayerEngine])
+  for(const [name,fn] of Object.entries(engine))assert.equal(migratedLegacyFacade[name],fn,name);
+});

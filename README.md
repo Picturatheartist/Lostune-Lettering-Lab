@@ -4,7 +4,7 @@ Shared, non-destructive SVG document editor for Lostune. Phase 2 of the approved
 
 ## Development and validation
 
-Run `node --test core.test.mjs` for document and geometry tests. Serve the repository with `python3 -m http.server 4173` and install Playwright (`npm install --no-save @playwright/test@1.51.1`, `npx playwright install chromium`); run `npm run test:browser`.
+Run `npm test` (or `node --test core.test.mjs engine.test.mjs`) for document and geometry tests. Serve the repository with `python3 -m http.server 4173` and install Playwright (`npm install --no-save @playwright/test@1.51.1`, `npx playwright install chromium`); run `npm run test:browser`.
 
 GitHub Actions validates the checked-out application and the matching GitHub Pages deployment. Older push validations are cancelled; manual runs use a separate concurrency group.
 
@@ -72,3 +72,7 @@ Runtime document, group, artboard and asset validation now reside in a dedicated
 ### Document engine migration (increment 8)
 
 Runtime validators now use strict TypeScript checking, unknown-input guards and explicit narrowing. Standalone validators reject malformed roots rather than throwing and board validation terminates on cyclic group references. Valid legacy documents and schema 0.1.0 remain compatible; no new schema requirements are introduced. Assertions at the legacy resolution boundary remain localized pending full schema coverage. Added regression coverage for malformed inputs and cycles.
+
+### Document and geometry engine migration (increment 9)
+
+Layer ordering and validated board append now live in a TypeScript-checked document layers module. Selection transforms, anchor and bounds alignment, bounds union and grid snapping are isolated in a separate pure geometry module. The legacy facade re-exports the same functions; existing document schema, renderer, and editor behavior are unchanged. Regression coverage checks module identity, deterministic transforms, artboard isolation, rejected additions and source immutability. The static deployment still requires executable ES modules; native TypeScript runtime and React remain subsequent migration steps. CI includes both new modules in syntax and deployed-file verification.

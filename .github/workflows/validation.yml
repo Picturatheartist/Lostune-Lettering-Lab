@@ -66,7 +66,10 @@ jobs:
       - run: node --check src/core/document/serialization.mjs
       - run: node --check src/core/document/layers.mjs
       - run: node --check src/core/geometry/selection.mjs
-      - run: node --test core.test.mjs engine.test.mjs
+      - run: node --check src/core/geometry/viewport.mjs
+      - run: node --check src/core/geometry/bounds.mjs
+      - run: node --check src/core/history/snapshots.mjs
+      - run: node --test core.test.mjs engine.test.mjs migration.test.mjs
   browser:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -134,7 +137,7 @@ jobs:
           for i in {1..60}; do
             check_head
             match=true
-            for file in index.html core.mjs editor.mjs src/core/document/artboards.mjs src/core/document/instances.mjs src/core/document/groups.mjs src/core/document/assets.mjs src/core/document/validation.mjs src/core/document/serialization.mjs src/core/document/layers.mjs src/core/geometry/selection.mjs; do
+            for file in index.html core.mjs editor.mjs src/core/document/artboards.mjs src/core/document/instances.mjs src/core/document/groups.mjs src/core/document/assets.mjs src/core/document/validation.mjs src/core/document/serialization.mjs src/core/document/layers.mjs src/core/geometry/selection.mjs src/core/geometry/viewport.mjs src/core/geometry/bounds.mjs src/core/history/snapshots.mjs; do
               if ! curl -fsS --max-time 15 -H 'Cache-Control: no-cache' "${DESIGN_LAB_URL}$file?sha=${GITHUB_SHA}&attempt=$i" -o "/tmp/deployed-${file//\//_}" || ! cmp -s "$file" "/tmp/deployed-${file//\//_}"; then
                 match=false
               fi
@@ -153,7 +156,7 @@ jobs:
           set -euo pipefail
           head=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
           [[ "$head" == "$GITHUB_SHA" ]]
-          for file in index.html core.mjs editor.mjs src/core/document/artboards.mjs src/core/document/instances.mjs src/core/document/groups.mjs src/core/document/assets.mjs src/core/document/validation.mjs src/core/document/serialization.mjs src/core/document/layers.mjs src/core/geometry/selection.mjs; do
+          for file in index.html core.mjs editor.mjs src/core/document/artboards.mjs src/core/document/instances.mjs src/core/document/groups.mjs src/core/document/assets.mjs src/core/document/validation.mjs src/core/document/serialization.mjs src/core/document/layers.mjs src/core/geometry/selection.mjs src/core/geometry/viewport.mjs src/core/geometry/bounds.mjs src/core/history/snapshots.mjs; do
             curl -fsS --max-time 15 -H 'Cache-Control: no-cache' "${DESIGN_LAB_URL}$file?sha=${GITHUB_SHA}&verify=$GITHUB_RUN_ID" -o "/tmp/deployed-${file//\//_}"
             cmp "$file" "/tmp/deployed-${file//\//_}"
           done

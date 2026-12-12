@@ -5,15 +5,7 @@ import {captureAsset as captureAssetInternal,instantiateAsset as instantiateAsse
 export {groupMembers,topGroup,selectionUnits,groupingPlan,createGroup,removeGroup,pruneGroups,duplicateGrouped} from './src/core/document/groups.mjs';
 export {resolve,selectionLocked} from './src/core/document/instances.mjs';
 export {DEFAULT_BOARD,artboardsOf,boardOf,boardObjects,boardMotion,setBoardMotion,addArtboard,deleteArtboard,duplicateArtboard,replaceBoardObjects} from './src/core/document/artboards.mjs';
-// Canvas navigation is editor state, never serialized into artwork documents.
-export const ARTBOARD=Object.freeze({x:0,y:0,width:960,height:540});
-export const MIN_ZOOM=.25,MAX_ZOOM=8;
-export function zoomView(view,requested,anchor){
- const zoom=Math.max(MIN_ZOOM,Math.min(MAX_ZOOM,requested));
- if(!Number.isFinite(zoom)||!Number.isFinite(anchor?.x)||!Number.isFinite(anchor?.y))return {...view};
- const width=ARTBOARD.width/zoom,height=ARTBOARD.height/zoom;
- return {x:anchor.x-(anchor.x-view.x)*width/view.width,y:anchor.y-(anchor.y-view.y)*height/view.height,width,height};
-}
+export {ARTBOARD,MIN_ZOOM,MAX_ZOOM,zoomView} from './src/core/geometry/viewport.mjs';
 
 export {reorderSelection,reorderBoardSelection,appendBoardObjects} from './src/core/document/layers.mjs';
 export {alignAnchors,transformSelection,unionBounds,alignBounds,snapDelta} from './src/core/geometry/selection.mjs';

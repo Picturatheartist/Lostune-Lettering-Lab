@@ -300,3 +300,8 @@ test('geometry and layer modules preserve all legacy facade function identities'
  for(const engine of [migratedGeometryEngine,migratedLayerEngine])
   for(const [name,fn] of Object.entries(engine))assert.equal(migratedLegacyFacade[name],fn,name);
 });
+
+import * as migratedViewportEngine from './src/core/geometry/viewport.mjs';
+test('viewport module preserves legacy facade identities',()=>{
+ for(const [name,value] of Object.entries(migratedViewportEngine))assert.equal(migratedLegacyFacade[name],value,name);
+});

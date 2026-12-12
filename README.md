@@ -4,7 +4,7 @@ Shared, non-destructive SVG document editor for Lostune. Phase 2 of the approved
 
 ## Development and validation
 
-Run `npm test` (or `node --test core.test.mjs engine.test.mjs`) for document and geometry tests. Serve the repository with `python3 -m http.server 4173` and install Playwright (`npm install --no-save @playwright/test@1.51.1`, `npx playwright install chromium`); run `npm run test:browser`.
+Run `npm test` (or `node --test core.test.mjs engine.test.mjs migration.test.mjs`) for document and geometry tests. Serve the repository with `python3 -m http.server 4173` and install Playwright (`npm install --no-save @playwright/test@1.51.1`, `npx playwright install chromium`); run `npm run test:browser`.
 
 GitHub Actions validates the checked-out application and the matching GitHub Pages deployment. Older push validations are cancelled; manual runs use a separate concurrency group.
 
@@ -76,3 +76,7 @@ Runtime validators now use strict TypeScript checking, unknown-input guards and 
 ### Document and geometry engine migration (increment 9)
 
 Layer ordering and validated board append now live in a TypeScript-checked document layers module. Selection transforms, anchor and bounds alignment, bounds union and grid snapping are isolated in a separate pure geometry module. The legacy facade re-exports the same functions; existing document schema, renderer, and editor behavior are unchanged. Regression coverage checks module identity, deterministic transforms, artboard isolation, rejected additions and source immutability. The static deployment still requires executable ES modules; native TypeScript runtime and React remain subsequent migration steps. CI includes both new modules in syntax and deployed-file verification.
+
+### Geometry and history migration (increment 10)
+
+Viewport calculations and SVG document-space bounds now live in dedicated TypeScript-checked geometry modules. The editor delegates undo and redo to an isolated snapshot history manager, retaining the existing 100-edit limit, project-switch/recovery reset behavior, and single-edit drag transactions. The history implementation remains snapshot-based; command/delta history is not introduced in this increment. The legacy viewport facade and document schema remain compatible. Bounds are conservative rectangles, with null results for unavailable or non-finite SVG transforms. CI covers the new modules, unit tests and deployed-file verification.

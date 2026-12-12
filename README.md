@@ -68,3 +68,7 @@ Asset capture and instantiation are isolated in a TypeScript-checked module. Exp
 ### Document engine migration (increment 7)
 
 Runtime document, group, artboard and asset validation now reside in a dedicated module, preserving existing validation rules. Package serialization is separately TypeScript-checked and preserves version 1 and schema 0.1.0. The legacy facade re-exports the same API. The untrusted-input validator itself remains JavaScript pending a dedicated typing pass; no schema migration is introduced. Public validation checks both runtime dependencies.
+
+### Document engine migration (increment 8)
+
+Runtime validators now use strict TypeScript checking, unknown-input guards and explicit narrowing. Standalone validators reject malformed roots rather than throwing and board validation terminates on cyclic group references. Valid legacy documents and schema 0.1.0 remain compatible; no new schema requirements are introduced. Assertions at the legacy resolution boundary remain localized pending full schema coverage. Added regression coverage for malformed inputs and cycles.

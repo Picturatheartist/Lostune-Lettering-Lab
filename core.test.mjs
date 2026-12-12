@@ -279,3 +279,16 @@ test('document validation and serialization modules retain facade and legacy for
  for(const input of [null,undefined,42,'invalid',[],{format:'lostune-project',version:2,document:d}])assert.throws(()=>unpackFromModule(input),/Invalid/);
  assert.equal(JSON.stringify(d),before);
 });
+
+import {validGroups as checkUnknownGroups,validArtboards as checkUnknownBoards,validAssets as checkUnknownAssets} from './src/core/document/validation.mjs';
+test('unknown validator inputs fail safely and cyclic board groups terminate',()=>{
+ for(const fn of [valid,checkUnknownGroups,checkUnknownBoards,checkUnknownAssets]){
+  for(const input of [null,undefined,42,'invalid',[]])assert.equal(fn(input),false);
+ }
+ const cyclic={...d,objects:[{...o,groupId:'g'}],groups:[{id:'g',name:'G',parentId:'g'}]};
+ assert.equal(checkUnknownBoards(cyclic),false);
+ assert.equal(valid(cyclic),false);
+ assert.equal(checkUnknownGroups({objects:[null]}),false);
+ assert.equal(checkUnknownAssets({...d,assets:[null]}),false);
+ assert.equal(valid(d),true);
+});

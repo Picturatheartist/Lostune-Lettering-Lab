@@ -1,4 +1,4 @@
-// Initial structural contracts; runtime validation remains in core.mjs.
+// Initial structural contracts; runtime validation lives in validation.mjs.
 // Optional metadata preserves compatibility with schema 0.1.0 documents.
 export type ObjectType = 'rectangle' | 'circle' | 'star' | 'text' | 'button' | 'pattern' | 'icon' | 'emblem';
 export interface GraphicObject {
